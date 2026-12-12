@@ -85,3 +85,4 @@ The tool counts; it has no pass line. The pass line stays in the experiment file
 | [E-007](E-007-living-room-model.md) | What happens with a TV, speech, a sound that stays on? | S (crude model) | run 1 done, exploratory |
 | [E-008](E-008-storage-growth.md) | Does the disk stay bounded in a long run? | S | planned |
 | [E-009](E-009-public-datasets.md) | Does it find real faults in public recordings, and how often does it cry wolf? | P | planned |
+| [E-010](E-010-gradual-fault.md) | Does it notice a fault that grows slowly, with gravity on the axis? | S | planned |
