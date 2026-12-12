@@ -2,7 +2,7 @@
 
 **Question:** which of the detector designs proposed in ADR-0012 passes the false-alarm line of E-011 and the detection line of E-010 at the same time, without making the audio profile worse?
 **Level:** S
-**Status:** run 1 done. The candidates and the rule are in [ADR-0012](../adr/0012-a-baseline-that-does-not-learn-the-fault.md), committed before any of them was implemented (commit `c0b0019`). **No candidate qualifies.** K3 passes every vibration line (no false alarm in 10 hours, every ramp up to an hour), and fails on the audio profile: the spread from window-to-window differences turns a slowly wandering noise level into 10,725 false onsets in 10 hours. The engine is unchanged.
+**Status:** run 2 done: **K5 qualifies** and is the default of both profiles ([ADR-0012](../adr/0012-a-baseline-that-does-not-learn-the-fault.md) accepted). Run 1: The candidates and the rule are in [ADR-0012](../adr/0012-a-baseline-that-does-not-learn-the-fault.md), committed before any of them was implemented (commit `c0b0019`). **No candidate qualifies.** K3 passes every vibration line (no false alarm in 10 hours, every ramp up to an hour), and fails on the audio profile: the spread from window-to-window differences turns a slowly wandering noise level into 10,725 false onsets in 10 hours. The engine is unchanged.
 **Hypotheses:** H10, H11
 
 ## Candidates
@@ -142,3 +142,43 @@ Run 2 of this experiment with one new candidate, **K5 = the 30 s time constant w
 ## What this will not show
 
 Anything about real machines, whose level wanders with load and temperature: that decides whether a 1.5 ratio and a 20 s reference are usable, and it is for E-009 and E-006.
+
+## Run 2
+
+2026-12-12, plan and predictions committed at `8b37387` before the run; same harness with `e014Candidate("K5")` added, run as `AVENGE_CANDIDATES=K0,K5`. About 2.3 minutes. Raw output:
+
+```text
+E-014: candidates of ADR-0012; vibration at 1600 Hz with gravity, audio at 16000 Hz
+
+K0
+  V1 false alarms : 175 in 9.99 h = 17.52 per hour (95% upper 19.86); band/shaft 57, band/fault 47, band/harmonic 40, band/hf_noise 31
+  detection       : shaft step 3/3 (0.1 s) [2 early] | tone step 3/3 (0.1 s) [2 early] | shaft ramp 10 s 3/3 (1.0 s) [2 early] | tone ramp 10 s 2/3 (3.3 s) [2 early] | shaft ramp 1 min 0/3 [2 early] | tone ramp 1 min 0/3 [2 early] | shaft ramp 10 min 3/3 (143.8 s) [2 early] | tone ramp 10 min 3/3 (88.1 s) [2 early] | shaft ramp 1 h 3/3 (278.2 s) [2 early] | tone ramp 1 h 3/3 (289.0 s) [2 early]
+  audio           : A1 0 in 9.97 h, A2 0 in 9.97 h; tone 5/5 within 1 s (median 0.06 s)
+  verdict         : fails: V1 at most 1 in 10 h; 10 s to 10 min ramps in time; nothing in the first 30 s
+
+K5
+  V1 false alarms : 0 in 9.99 h = 0.00 per hour (95% upper 0.30); -
+  detection       : shaft step 3/3 (0.7 s) | tone step 3/3 (0.7 s) | shaft ramp 10 s 3/3 (1.7 s) | tone ramp 10 s 3/3 (5.5 s) | shaft ramp 1 min 3/3 (4.2 s) | tone ramp 1 min 3/3 (56.7 s) | shaft ramp 10 min 3/3 (183.4 s) | tone ramp 10 min 3/3 (378.0 s) | shaft ramp 1 h 3/3 (954.0 s) | tone ramp 1 h 3/3 (2127.1 s)
+  audio           : A1 0 in 9.97 h, A2 0 in 9.97 h; tone 5/5 within 1 s (median 0.18 s)
+  verdict         : QUALIFIES
+```
+
+K0 reproduces run 1 to the digit: nothing else moved.
+
+| | V1 false alarms | Steps | Ramps 10 s to 10 min | 1 h ramps (recorded) | First 30 s | A1 / A2 | Audio tone | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| K5 | **0** in 10 h | 3/3 each, 0.7 s | **all** | 6/6 | none | 0 / 0 | 5/5, 0.18 s | **qualifies** |
+
+**K5 qualifies, and is the only candidate that does.** By the rule it becomes the default of both profiles.
+
+Predictions:
+
+- **Q1** held: no false onset in 10 hours on V1.
+- **Q2** held: none on A1 or A2.
+- **Q3** held: steps at 0.7 s, every 10 s ramp, the one-minute shaft ramps at 4.2 s.
+- **Q4** was wrong, and the margin is thin: the one-minute tone ramp was found in all three seeds, by drift, at 56 to 58 s of the 60. A slightly gentler tone or a slower reference would miss it; the line was met, not cleared.
+- **Q5** held: 10 min and 1 h ramps all found by drift, the tone at K3's times; the 10 min shaft ramp later than in K3 (183 s against 40 s), by drift rather than by z-score.
+
+## Found after the decision
+
+Making K5 the default broke one unit test, and the reason is a property of the design that this experiment did not measure: **after a short, strong event the drift holds the anomaly on for a while.** In the evaluator's unit test (a quiet room, a 3 kHz tone of amplitude 0.02 for 10 s, from 30 s to 40 s) the engine entered anomaly at 30.1 s and cleared at 78.5 to 78.7 s, in three seeds: **38.5 s after the tone stopped.** The tone lifts its band's smoothed level well above 1.5 times the reference, and with a time constant of 30 s the level takes that long to fall below 1.25 times. A second tone 20 s after the first was inside the same episode and raised no onset of its own. The test now spaces its tones 80 s apart and says why; the property is recorded in ADR-0012's trade-offs. It matters for recordings cut into short clips ([E-009](E-009-public-datasets.md)): an abnormal clip will hold the state into the next ones.

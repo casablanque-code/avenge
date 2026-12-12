@@ -1,6 +1,6 @@
 # ADR-0002: Statistics against a learned baseline, not a model
 
-**Status:** accepted. Written retrospectively.
+**Status:** accepted. Written retrospectively. Amended by [ADR-0012](0012-a-baseline-that-does-not-learn-the-fault.md): the baseline that follows the signal is joined by a reference that does not.
 
 ## Context
 

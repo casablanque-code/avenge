@@ -2,7 +2,7 @@
 
 **Question:** does the engine notice a fault that grows gradually instead of appearing at once, and does the RMS detector still see vibration when the axis also carries the 1 g of gravity that a real accelerometer delivers?
 **Level:** S
-**Status:** run 1 done. Pass line and predictions were committed before the harness existed (commit `1c86681`). H10 not supported; a false-alarm rate of 17 to 21 onsets per hour on a steady signal found on the way.
+**Status:** run 2 done, on the detector of [ADR-0012](../adr/0012-a-baseline-that-does-not-learn-the-fault.md): **H10 supported on this model**. Every step within 0.7 s, every ramp up to 10 minutes before it was complete, the hour-long ones as well, no false onset. Run 1 (the engine before): run 1 done. Pass line and predictions were committed before the harness existed (commit `1c86681`). H10 not supported; a false-alarm rate of 17 to 21 onsets per hour on a steady signal found on the way.
 **Hypotheses:** H10 (new), H2
 
 ## Why this one
@@ -159,8 +159,69 @@ The control is a steady machine with nothing wrong, and the engine raises 21, 20
 - Anything about the audio profile, whose baseline time constant is 30 s, not 3.2 s.
 - Whether the false-alarm rate on a real sensor is higher or lower: the model's noise is white and stationary, a real machine's is neither.
 
+## Run 2
+
+2026-12-12, after ADR-0012 made candidate K5 the default of both profiles (branch `feat/adr-0012-baseline`). Same harness, seeds and pass line; nothing in the harness changed, the profile did. Raw output:
+
+```text
+control: no fault, 3690 s
+  seed 1: 0 onsets (0.0 per hour) at []
+  seed 2: 0 onsets (0.0 per hour) at []
+  seed 3: 0 onsets (0.0 per hour) at []
+
+E-010: vibration profile at 1600 Hz, window 512, baseline 10 windows, alpha 0.01
+
+scenario                 seed detected   latency  ramp done driven by        false  abn in A  RMS max z RMS in A not null first latency
+shaft step                  1      yes     0.7 s          - band/harmonic        0       99%       1.56      no        1        0.7 s
+shaft step                  2      yes     0.7 s          - band/harmonic        0       99%       1.40      no        1        0.7 s
+shaft step                  3      yes     0.7 s          - band/harmonic        0       99%       1.86      no        1        0.7 s
+shaft ramp 10 s             1      yes     1.7 s        17% band/harmonic        0       98%       1.43      no        1        1.7 s
+shaft ramp 10 s             2      yes     1.4 s        14% band/harmonic        0       98%       1.25      no        1        1.4 s
+shaft ramp 10 s             3      yes     1.7 s        17% band/harmonic        0       98%       1.34      no        1        1.7 s
+shaft ramp 1 min            1      yes     3.9 s         7% band/harmonic        0       97%       1.20      no        1        3.9 s
+shaft ramp 1 min            2      yes     4.2 s         7% band/harmonic        0       97%       1.17      no        1        4.2 s
+shaft ramp 1 min            3      yes     4.2 s         7% band/harmonic        0       97%       1.17      no        1        4.2 s
+shaft ramp 10 min           1      yes   183.4 s        31% drift/harmonic       0       72%       0.92      no        1      183.4 s
+shaft ramp 10 min           2      yes   184.1 s        31% drift/harmonic       0       72%       1.09      no        1      184.1 s
+shaft ramp 10 min           3      yes   183.4 s        31% drift/harmonic       0       72%       0.86      no        1      183.4 s
+shaft ramp 1 h              1      yes   954.0 s        26% drift/harmonic       0       74%       1.01      no        1      954.0 s
+shaft ramp 1 h              2      yes   962.0 s        27% drift/harmonic       0       74%       1.05      no        1      962.0 s
+shaft ramp 1 h              3      yes   949.5 s        26% drift/harmonic       0       74%       0.93      no        1      949.5 s
+tone step                   1      yes     0.7 s          - band/fault           0       99%       0.81      no        1        0.7 s
+tone step                   2      yes     0.7 s          - band/fault           0       99%       0.66      no        1        0.7 s
+tone step                   3      yes     0.7 s          - band/fault           0       99%       0.93      no        1        0.7 s
+tone ramp 10 s              1      yes     5.5 s        55% band/fault           0       92%       0.81      no        1        5.5 s
+tone ramp 10 s              2      yes     4.6 s        46% band/fault           0       94%       0.67      no        1        4.6 s
+tone ramp 10 s              3      yes     5.8 s        58% band/fault           0       92%       0.92      no        1        5.8 s
+tone ramp 1 min             1      yes    58.0 s        97% drift/fault          0       52%       0.83      no        1       58.0 s
+tone ramp 1 min             2      yes    56.7 s        95% drift/fault          0       53%       1.14      no        1       56.7 s
+tone ramp 1 min             3      yes    56.1 s        93% drift/fault          0       53%       0.87      no        1       56.1 s
+tone ramp 10 min            1      yes   391.8 s        65% drift/fault          0       41%       0.83      no        1      391.8 s
+tone ramp 10 min            2      yes   378.0 s        63% drift/fault          0       43%       1.04      no        1      378.0 s
+tone ramp 10 min            3      yes   372.2 s        62% drift/fault          0       44%       0.86      no        1      372.2 s
+tone ramp 1 h               1      yes  2190.5 s        61% drift/fault          0       40%       1.00      no        1     2190.5 s
+tone ramp 1 h               2      yes  2127.1 s        59% drift/fault          0       42%       1.05      no        1     2127.1 s
+tone ramp 1 h               3      yes  2083.0 s        58% drift/fault          0       43%       0.95      no        1     2083.0 s
+shaft step, no gravity      1      yes     0.7 s          - band/harmonic        0       99%      22.21     yes        1        0.7 s
+shaft step, no gravity      2      yes     0.7 s          - band/harmonic        0       99%      22.19     yes        1        0.7 s
+shaft step, no gravity      3      yes     0.7 s          - band/harmonic        0       99%      22.35     yes        1        0.7 s
+```
+
+| Scenario | Pass line | Run 2 |
+|---|---|---|
+| Steps, shaft and tone | onset within 2 s | **pass**: 0.7 s in all six |
+| Ramps of 10 s | before complete | **pass**: 1.4 to 5.8 s |
+| Ramps of 1 min | before complete | **pass**: shaft at 4 s; tone by drift at 56 to 58 s (thin) |
+| Ramps of 10 min | before complete | **pass**, by drift: shaft at 183 s, tone at 372 to 392 s |
+| 1 h ramps (recorded) | - | found by drift at 950 to 2,190 s |
+| Normal part | no false onset | **pass**: none; the control has none in 3,690 s |
+| RMS under gravity | recorded | still blind (max z 0.7 to 1.9) |
+
+**H10 is supported on this model.** Unlike run 1, the detections can be read as such: the control is silent, so "not in the control" is no longer a coin toss.
+
 ## Next
 
 1. The baseline is what has to change, not the thresholds: a reference learned at commissioning and kept, next to the fast baseline, and an RMS without the DC part. That is a decision for an ADR, judged by this experiment and by a false-alarm pass line on the control, written before the change.
 2. A pass line for the false-alarm rate on a steady signal, in its own experiment or as a run 2 of this one, before any detector change.
-3. Run 2 of this experiment on the changed detector, same seeds, same harness, same pass line.
+3. Run 2 of this experiment on the changed detector, same seeds, same harness, same pass line. **Done** (above).
+4. Real recordings: E-009 and E-006. The 1.5 ratio and the 20 s reference have not met a machine whose level wanders with load and temperature.

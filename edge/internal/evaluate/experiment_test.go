@@ -753,13 +753,23 @@ func median(xs []float64) float64 {
 	return (s[len(s)/2-1] + s[len(s)/2]) / 2
 }
 
-// e014Candidate applies candidate K0..K4 of ADR-0012 to a resolved profile
+// e014Candidate applies candidate K0..K5 of ADR-0012 to a resolved profile
 // configuration. Time constants are converted to per-window factors with the
-// profile's window length.
+// profile's window length. K1..K4 are cumulative; K5 (run 2) is A without
+// the difference-based spread, plus B and C.
 func e014Candidate(id string, c *sensor.SensorConfig) {
 	winSec := float64(c.FFTWindow) / float64(c.SampleRate)
 	n := 0
 	fmt.Sscanf(id, "K%d", &n)
+	if n == 5 {
+		c.BaselineAlpha = winSec / 30
+		c.Persist = 3
+		c.Reference = anomaly.ReferenceConfig{
+			Windows: int(math.Round(20 / winSec)), Alpha: winSec / 30,
+			EnterRatio: 1.5, ExitRatio: 1.25,
+		}
+		return
+	}
 	if n >= 1 { // A
 		c.BaselineAlpha = winSec / 30
 		c.SpreadFromDiffs = true
@@ -859,7 +869,11 @@ func TestExperimentDetectorCandidates(t *testing.T) {
 	detSeeds := []int64{1, 2, 3}
 
 	fmt.Printf("\nE-014: candidates of ADR-0012; vibration at %d Hz with gravity, audio at 16000 Hz\n", vibRate)
-	for _, id := range []string{"K0", "K1", "K2", "K3", "K4"} {
+	ids := []string{"K0", "K1", "K2", "K3", "K4"}
+	if s := os.Getenv("AVENGE_CANDIDATES"); s != "" {
+		ids = strings.Split(s, ",") // run 2: AVENGE_CANDIDATES=K0,K5
+	}
+	for _, id := range ids {
 		vib := resolve("vibration", vibRate)
 		e014Candidate(id, &vib)
 		aud := resolve("audio", 16000)

@@ -223,7 +223,7 @@ SENSOR_SOURCE=mic          # implies SENSOR_PROFILE=audio
 ./edge/edge-filter --broker localhost:1883 --sensor-id mic
 ```
 
-A server or a virtual machine has no sound card: `--list-audio` then says so, and the test has to run on the machine that has the microphone. The engine starts the capture command itself, at the profile's sample rate (16000 Hz), and stops it on exit. If the command ends or fails, the engine says so and exits with status 1. Linux uses `arecord` (`AUDIO_DEVICE` is an ALSA name such as `default` or `plughw:CARD=Generic_1,DEV=0`; `--list-audio` prints the exact values, copy one as it is, not the whole line), macOS and Windows use `ffmpeg` (`AUDIO_DEVICE` is a number or name from `--list-audio`). Start the engine while the sound is in its normal state: the first 10 seconds are learned as normal, and there is no calibration step beyond that. If the normal state changes for good (a fan is switched on and stays on), the engine reports an anomaly until it is restarted; it does not relearn while it is in anomaly. It watches loudness and three frequency bands, so it suits steady machine sounds; speech and television will be reported as changes.
+A server or a virtual machine has no sound card: `--list-audio` then says so, and the test has to run on the machine that has the microphone. The engine starts the capture command itself, at the profile's sample rate (16000 Hz), and stops it on exit. If the command ends or fails, the engine says so and exits with status 1. Linux uses `arecord` (`AUDIO_DEVICE` is an ALSA name such as `default` or `plughw:CARD=Generic_1,DEV=0`; `--list-audio` prints the exact values, copy one as it is, not the whole line), macOS and Windows use `ffmpeg` (`AUDIO_DEVICE` is a number or name from `--list-audio`). Start the engine while the sound is in its normal state: the first 10 seconds are learned as normal, the first 20 seconds are kept as the reference for slow change, and there is no calibration step beyond that. If the normal state changes for good (a fan is switched on and stays on), the engine reports an anomaly until it is restarted; it does not relearn while it is in anomaly, and it never relearns the reference. It watches loudness and three frequency bands, so it suits steady machine sounds; speech and television will be reported as changes.
 
 Any other raw PCM source works through a pipe, for example `ffmpeg -i recording.wav -f s16le -ac 1 -ar 16000 - | SENSOR_PROFILE=audio edge-filter`.
 
@@ -280,7 +280,8 @@ The file is 60 s long; the tone starts at 30 s, after the 10 s learning period. 
 
 - It is a first approximation, calibrated on the simulator's synthetic sound, not on real recordings. Treat the numbers as a starting point.
 - A new tone about 60% as strong as the existing background (by RMS) is reported within about a second; a tone as strong as the background within about half a second. Quieter additions are not reported, by design: the thresholds favour few false alarms.
-- The baseline follows slow changes with a time constant of about 30 s, so a sound that grows slower than that is absorbed into "normal" instead of reported.
+- The baseline follows changes with a time constant of about 30 s. A sound that grows slower than that is not absorbed: once its band is 1.5 times as loud as in the first 20 s, it is reported as `drift`.
+- An anomaly needs three windows in a row (about 0.2 s), and after a short loud event the engine stays in anomaly for up to about 40 s while the level settles.
 - Steady ambient sound produced about one warning per two minutes in the synthetic tests.
 
 ## Data retention

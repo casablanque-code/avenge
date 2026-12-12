@@ -1,6 +1,6 @@
 # ADR-0012: A baseline that does not learn the fault
 
-**Status:** proposed. Candidates and the rule that chooses between them were fixed here before they were implemented; the measurement is [E-014](../experiments/E-014-detector-candidates.md). Run 1: no candidate qualified (K3 passed every vibration line and failed on audio, through the difference-based spread); a fifth candidate without it is run 2. Amends [ADR-0002](0002-statistics-not-machine-learning.md) (statistics stay; the single following baseline goes).
+**Status:** accepted, with candidate K5. Candidates and the rule that chooses between them were fixed here before they were implemented; the measurement is [E-014](../experiments/E-014-detector-candidates.md). Run 1: no candidate qualified (K3 passed every vibration line and failed on audio, through the difference-based spread). Run 2: K5, written down before it ran, qualified. Amends [ADR-0002](0002-statistics-not-machine-learning.md) (statistics stay; the single following baseline goes).
 
 ## Context
 
@@ -23,7 +23,9 @@ ADR-0002 accepted that "a slow drift is absorbed, which is a feature until the f
 
 ## Decision
 
-Not yet taken. E-014 measures the candidates built cumulatively from option 3: **K1** = A, **K2** = A+B, **K3** = A+B+C, **K4** = A+B+C+D, against **K0**, the engine as it is.
+**K5**: component A without the difference-based spread (a time constant of 30 s for the fast detector, the spread measured around the mean as before), B (persistence of 3 windows) and C (a reference per channel kept from the first 20 s, drift at 1.5 times, cleared below 1.25 times). It is the default of both profiles; the options stay off in `sensor.DefaultSensorConfig`, the engine's low-level default, which the profiles extend. Component D (RMS without the DC part) changed nothing on any line and is not used; the difference-based spread failed on a wandering background and is not used either.
+
+How it was chosen: E-014 measures the candidates built cumulatively from option 3: **K1** = A, **K2** = A+B, **K3** = A+B+C, **K4** = A+B+C+D, against **K0**, the engine as it is.
 
 The rule, fixed now:
 
@@ -41,7 +43,10 @@ If several qualify, the one with the fewest components is chosen. If none qualif
 - A drift alarm, once raised, stays until the level falls back or the engine restarts. For a degrading machine that is the point. For a room that changes for good (E-007), it is the same limit as today, and now on purpose.
 - The reference is only as good as the first 20 s. Started on a machine that is already faulty, the engine learns the fault as normal: the same limit as today, more permanent. Keeping the reference across restarts, so that a restart does not relearn it, is the next step, not part of this decision.
 - Without the DC part, the RMS detector stops reporting a change of tilt or static load.
-- Persistence makes every onset two windows later.
+- Persistence makes every onset two windows later: 0.64 s for vibration at 1,600 Hz, 0.13 s for sound.
+- **After a short, strong event the drift holds the anomaly on.** A 10 s tone in a quiet room kept the engine in anomaly 38.5 s after it stopped, and a second event in that time is part of the same episode (found after the decision, [E-014](../experiments/E-014-detector-candidates.md#found-after-the-decision)).
+- The one-minute tone ramp of E-010 is caught at 93 to 97% of its length: the line is met, not cleared.
+- The RMS detector is still blind to vibration under gravity: D was measured and changed nothing that the rule judges, so it was left out.
 
 ## How to test it
 

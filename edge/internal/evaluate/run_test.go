@@ -49,7 +49,10 @@ func audioConfig(t *testing.T, rate int) sensor.SensorConfig {
 
 func TestRunAndScoreSyntheticClips(t *testing.T) {
 	const rate = 16000
-	pcm, segs := quietRoom(8, 10, rate, map[int]bool{3: true, 6: true}, 7)
+	// Tones 80 s apart: after a 10 s tone the drift against the kept
+	// reference (ADR-0012) holds the anomaly for about 40 s more, so two
+	// tones closer than that make one episode, not two.
+	pcm, segs := quietRoom(14, 10, rate, map[int]bool{3: true, 12: true}, 7)
 	cfg := audioConfig(t, rate)
 	tr, err := Run(sensor.NewPCMReader(bytes.NewReader(pcm), rate), cfg)
 	if err != nil {
