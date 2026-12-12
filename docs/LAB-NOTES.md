@@ -90,6 +90,18 @@ A measuring instrument has one unforgivable failure mode: giving a confident wro
 
 ---
 
+## A helper script named after the standard library
+
+**What happened.** A pull request that changed nothing in Python failed in CI: the simulator died at its first line, with `module 'inspect' has no attribute 'signature'`. The end-to-end job then fed the engine nothing and failed on missing data.
+
+**What it was.** Since the first commit of the simulator, its folder held a small ASCII viewer called `inspect.py`. Python puts a script's own folder first on its import path, so for `signal_generator.py` that file *was* the standard `inspect` module. Nothing in 3.12 needed `inspect` on the way to generating samples, so for months nothing broke; the runners moved to 3.14, whose `argparse` imports it while building the parser. Reproduced locally on 3.12 with a script that defines a dataclass.
+
+**What we changed.** The viewer is `show_signal.py`, and the repository checks now fail on any Python file named like a standard library module.
+
+**The lesson.** A name can be a dependency. The bug was latent from the first day and needed only someone else's upgrade to go off; the red build was in our pull request, the cause was not.
+
+---
+
 ## Small victories
 
 - **A fake microphone, a real pipeline.** With a stand-in `arecord` producing a live-paced sine, the whole Linux microphone path ran: 256 windows in 16 seconds, rate check green, and after SIGINT or SIGTERM no capture process left behind. The stand-in is not a microphone. It does prove the plumbing.

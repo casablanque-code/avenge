@@ -1,6 +1,6 @@
 """
 Quick ASCII-art inspector for the generated signal.
-Usage: python3 signal_generator.py batch --samples 200 | python3 inspect.py
+Usage: python3 signal_generator.py batch --samples 200 | python3 show_signal.py
 """
 import json
 import math

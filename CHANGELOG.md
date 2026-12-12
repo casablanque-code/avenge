@@ -17,6 +17,7 @@ Entries for 0.1.0 to 0.2.4 were reconstructed from the git history and the conte
 ### Fixed
 
 - CI never ran the tests in `edge/cmd/` (the `--help` and `.env.example` drift check, recording, the run report, the whole `avenge` wizard): the test step covered `./internal/...` only, while `docs/TESTING.md` listed those tests as CI checks. A new step runs `go test -race ./cmd/...`.
+- The simulator stopped starting in CI once the runners moved to Python 3.14: `firmware-sim/inspect.py` replaced the standard `inspect` module for every script in its folder, and 3.14's `argparse` imports it. Every job that feeds the simulator into the engine (image smoke test, end-to-end) failed. The file is now `firmware-sim/show_signal.py`, and `tests/lint/repo-checks.sh` fails on any tracked Python file named like a standard library module.
 
 ## [0.5.1] - 2026-11-09
 
