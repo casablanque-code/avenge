@@ -85,6 +85,8 @@ The tool counts; it has no pass line. The pass line stays in the experiment file
 | [E-007](E-007-living-room-model.md) | What happens with a TV, speech, a sound that stays on? | S (crude model) | run 1 done, exploratory |
 | [E-008](E-008-storage-growth.md) | Does the disk stay bounded in a long run? | S | planned |
 | [E-009](E-009-public-datasets.md) | Does it find real faults in public recordings, and how often does it cry wolf? | P | planned |
-| [E-010](E-010-gradual-fault.md) | Does it notice a fault that grows slowly, with gravity on the axis? | S | run 1 done: no; 17-21 false alarms per hour |
-| [E-011](E-011-false-alarms.md) | How often does it cry wolf on a machine with nothing wrong? | S | run 1 done: vibration 17.5 per hour, audio 0 in 20 h |
+| [E-010](E-010-gradual-fault.md) | Does it notice a fault that grows slowly, with gravity on the axis? | S | run 2 done: H10 supported on the model (ADR-0012) |
+| [E-011](E-011-false-alarms.md) | How often does it cry wolf on a machine with nothing wrong? | S | run 2 done: H11 supported on the models (ADR-0012) |
 | [E-012](E-012-false-alarm-causes.md) | Which setting makes the vibration profile cry wolf, and what does changing it cost? | S | run 1 done: thresholds, at the cost of detection; no setting buys both |
+| [E-013](E-013-spread-learns-drift.md) | Is a slow fault absorbed by the spread or by the mean? | S | run 1 done: by the mean |
+| [E-014](E-014-detector-candidates.md) | Which ADR-0012 candidate passes E-010 and E-011 at once? | S | run 2 done: K5 qualifies, now the default |

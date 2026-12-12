@@ -1,23 +1,26 @@
 package profile
 
 import (
+	"math"
 	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/casablanque-code/smart-manufacturing/edge/internal/anomaly"
 	"github.com/casablanque-code/smart-manufacturing/edge/internal/sensor"
 )
 
-// The vibration profile must equal the built-in defaults exactly: choosing
-// nothing keeps the behaviour that existed before profiles.
+// The vibration profile must equal the built-in defaults plus the detector of
+// ADR-0012, and nothing else: choosing nothing keeps the behaviour of the
+// engine as it was before profiles, apart from that decision.
 func TestVibrationEqualsBuiltInDefaults(t *testing.T) {
 	for _, name := range []string{"", "vibration", "  VIBRATION "} {
 		r, err := Resolve(Settings{Profile: name, SensorID: "bearing_01"})
 		if err != nil {
 			t.Fatalf("profile %q: %v", name, err)
 		}
-		want := sensor.DefaultSensorConfig("bearing_01")
+		want := withADR0012(sensor.DefaultSensorConfig("bearing_01"))
 		if !reflect.DeepEqual(r.Sensor, want) {
 			t.Fatalf("profile %q differs from DefaultSensorConfig:\n got %+v\nwant %+v", name, r.Sensor, want)
 		}
@@ -34,6 +37,7 @@ func TestVibrationSampleRateOverrideChangesOnlyTheRate(t *testing.T) {
 	}
 	want := sensor.DefaultSensorConfig("x")
 	want.SampleRate = 1600
+	want = withADR0012(want)
 	if !reflect.DeepEqual(r.Sensor, want) {
 		t.Fatalf("got %+v, want %+v", r.Sensor, want)
 	}
@@ -181,5 +185,31 @@ func TestExplainSaysWhereMicrophoneSoundComesFrom(t *testing.T) {
 	r, _ = Resolve(Settings{Profile: "audio"})
 	if !strings.Contains(r.Explain(), "on stdin") {
 		t.Fatal("explain for stdin must say stdin")
+	}
+}
+
+// withADR0012 is what the profiles add to the engine's built-in defaults: the
+// detector chosen by E-014 (candidate K5), with the time constants converted
+// for the configuration's window.
+func withADR0012(c sensor.SensorConfig) sensor.SensorConfig {
+	winSec := float64(c.FFTWindow) / float64(c.SampleRate)
+	c.BaselineAlpha = winSec / 30
+	c.Persist = 3
+	c.Reference = anomaly.ReferenceConfig{
+		Windows:    int(math.Round(20 / winSec)),
+		Alpha:      winSec / 30,
+		EnterRatio: 1.5,
+		ExitRatio:  1.25,
+	}
+	return c
+}
+
+func TestAudioHasTheDetectorOfADR0012(t *testing.T) {
+	r, err := Resolve(Settings{Profile: "audio", SensorID: "mic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := withADR0012(r.Sensor); !reflect.DeepEqual(r.Sensor, want) {
+		t.Fatalf("audio: got %+v, want %+v", r.Sensor, want)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/casablanque-code/smart-manufacturing/edge/internal/anomaly"
+	"github.com/casablanque-code/smart-manufacturing/edge/internal/fft"
 	"github.com/casablanque-code/smart-manufacturing/edge/internal/profile"
 	"github.com/casablanque-code/smart-manufacturing/edge/internal/sensor"
 )
@@ -626,4 +627,403 @@ func firstGenuine(tr Trace, null map[int]bool, start int64, rate int) (float64, 
 		return float64(end-start) / float64(rate), true
 	}
 	return 0, false
+}
+
+// TestExperimentSpreadLearnsDrift is the harness of experiment E-013
+// (docs/experiments/E-013-spread-learns-drift.md). It drives the engine's
+// band detector directly, configured as the worker configures it for the
+// vibration profile, and compares its z-score in the last tenth of a ramp
+// with the same deviation over the pre-fault spread and over a spread from
+// window-to-window differences. It prints; it asserts nothing.
+//
+//	AVENGE_EXPERIMENT=spread-drift go test -count=1 -run TestExperimentSpreadLearnsDrift -v ./internal/evaluate
+func TestExperimentSpreadLearnsDrift(t *testing.T) {
+	if os.Getenv("AVENGE_EXPERIMENT") != "spread-drift" {
+		t.Skip("experiment harness; set AVENGE_EXPERIMENT=spread-drift to run")
+	}
+	const rate = 1600
+	res, err := profile.Resolve(profile.Settings{Profile: "vibration", SensorID: "e013", SampleRate: rate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := res.Sensor
+	// The worker's band configuration (sensor.newSensorWorker).
+	bandCfg := anomaly.DefaultBandConfig()
+	bandCfg.WarmupWindows = cfg.BaselineWindows
+	bandCfg.EnterThreshold = cfg.EnterThreshold + 0.5
+	bandCfg.ExitThreshold = cfg.ExitThreshold
+	alpha := alphaOf(cfg)
+	bandCfg.Alpha = alpha
+	W := cfg.FFTWindow
+	winSec := float64(W) / rate
+
+	fmt.Printf("\nE-013: band detector of the vibration profile at %d Hz (window %d, alpha %.2f, enter %.1f); last 10%% of each ramp, medians\n",
+		rate, W, alpha, bandCfg.EnterThreshold)
+	fmt.Printf("%-6s %-7s %4s %8s %9s %8s %8s %11s\n", "fault", "ramp", "seed", "z", "z frozen", "spread x", "z diff", "verdict")
+	for _, kind := range []string{"tone", "shaft"} {
+		watch := map[string]string{"tone": "fault", "shaft": "harmonic"}[kind]
+		for _, ramp := range []float64{60, 600, 3600} {
+			for _, seed := range []int64{1, 2, 3} {
+				gen := newVibration(seed, rate, kind, ramp, 1)
+				bd := anomaly.NewBandDetector(anomaly.DefaultBands(rate), bandCfg)
+				proc := fft.NewProcessor(W, rate)
+				buf := make([]float64, W)
+				idx := -1
+				var prevMean, prevStd, s0, vd, prevX float64
+				haveX := false
+				var zs, zf, ratio, zd []float64
+				for k := 0; ; k++ {
+					full := true
+					for i := 0; i < W; i++ {
+						smp, err := gen.Next()
+						if err != nil {
+							full = false
+							break
+						}
+						buf[i] = smp.Value
+					}
+					if !full {
+						break
+					}
+					mean := 0.0
+					for _, x := range buf {
+						mean += x
+					}
+					mean /= float64(W)
+					for i := range buf {
+						buf[i] -= mean
+					}
+					freqs, power := proc.PowerSpectrum(buf)
+					bd.Update(freqs, power)
+					st := bd.Bands()
+					if idx < 0 {
+						for i, b := range st {
+							if b.Band.Name == watch {
+								idx = i
+							}
+						}
+					}
+					b := st[idx]
+					x := b.BandRMS
+					if haveX {
+						d := x - prevX
+						if vd == 0 {
+							vd = d * d / 2
+						} else {
+							vd = (1-alpha)*vd + alpha*d*d/2
+						}
+					}
+					endSec := float64(k+1) * winSec
+					if endSec <= normalSec {
+						s0 = b.StdDev // the spread just before the fault
+					}
+					from, to := normalSec+0.9*ramp, normalSec+ramp
+					if k >= cfg.BaselineWindows+1 && endSec > from && endSec <= to {
+						dev := x - prevMean
+						zs = append(zs, b.ZScore)
+						zf = append(zf, dev/s0)
+						ratio = append(ratio, prevStd/s0)
+						zd = append(zd, dev/math.Sqrt(vd))
+					}
+					prevMean, prevStd, prevX, haveX = b.Mean, b.StdDev, x, true
+				}
+				mz, mf, mr, md := median(zs), median(zf), median(ratio), median(zd)
+				verdict := "neither"
+				switch {
+				case mz < 1.5 && mf > 4 && mr > 2:
+					verdict = "confirmed"
+				case mf < 4 || mz > 1.5:
+					verdict = "refuted"
+				}
+				fmt.Printf("%-6s %-7s %4d %8.2f %9.2f %8.2f %8.2f %11s\n", kind, rampName(ramp)[5:], seed, mz, mf, mr, md, verdict)
+			}
+		}
+	}
+}
+
+func median(xs []float64) float64 {
+	if len(xs) == 0 {
+		return math.NaN()
+	}
+	s := append([]float64(nil), xs...)
+	sort.Float64s(s)
+	if len(s)%2 == 1 {
+		return s[len(s)/2]
+	}
+	return (s[len(s)/2-1] + s[len(s)/2]) / 2
+}
+
+// e014Candidate applies candidate K0..K5 of ADR-0012 to a resolved profile
+// configuration. Time constants are converted to per-window factors with the
+// profile's window length. K1..K4 are cumulative; K5 (run 2) is A without
+// the difference-based spread, plus B and C.
+func e014Candidate(id string, c *sensor.SensorConfig) {
+	winSec := float64(c.FFTWindow) / float64(c.SampleRate)
+	n := 0
+	fmt.Sscanf(id, "K%d", &n)
+	if n == 5 {
+		c.BaselineAlpha = winSec / 30
+		c.Persist = 3
+		c.Reference = anomaly.ReferenceConfig{
+			Windows: int(math.Round(20 / winSec)), Alpha: winSec / 30,
+			EnterRatio: 1.5, ExitRatio: 1.25,
+		}
+		return
+	}
+	if n >= 1 { // A
+		c.BaselineAlpha = winSec / 30
+		c.SpreadFromDiffs = true
+	}
+	if n >= 2 { // B
+		c.Persist = 3
+	}
+	if n >= 3 { // C
+		c.Reference = anomaly.ReferenceConfig{
+			Windows: int(math.Round(20 / winSec)), Alpha: winSec / 30,
+			EnterRatio: 1.5, ExitRatio: 1.25,
+		}
+	}
+	if n >= 4 { // D
+		c.RMSWithoutDC = true
+	}
+}
+
+// TestExperimentDetectorCandidates is the harness of experiment E-014
+// (docs/experiments/E-014-detector-candidates.md): the candidates of
+// ADR-0012 against E-011's false alarms, E-010's detection and the audio
+// profile. It prints the rule's verdict per candidate; it asserts nothing.
+//
+//	AVENGE_EXPERIMENT=detector-candidates go test -count=1 -timeout 60m -run TestExperimentDetectorCandidates -v ./internal/evaluate
+func TestExperimentDetectorCandidates(t *testing.T) {
+	if os.Getenv("AVENGE_EXPERIMENT") != "detector-candidates" {
+		t.Skip("experiment harness; set AVENGE_EXPERIMENT=detector-candidates to run")
+	}
+	resolve := func(prof string, rate int) sensor.SensorConfig {
+		res, err := profile.Resolve(profile.Settings{Profile: prof, SensorID: "e014", SampleRate: rate})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Sensor
+	}
+	quiet := func(rng *rand.Rand, t float64) float64 {
+		return 0.020*math.Sin(2*math.Pi*120*t) + rng.NormFloat64()*0.004
+	}
+	ambient := func(rng *rand.Rand, t float64) float64 {
+		v := 0.030*math.Sin(2*math.Pi*120*t) + 0.010*math.Sin(2*math.Pi*360*t)
+		return v + rng.NormFloat64()*0.010*(1+0.15*math.Sin(2*math.Pi*0.3*t))
+	}
+	// falseAlarms runs ten seeds of one hour and returns onsets, hours scored
+	// and the drivers.
+	falseAlarms := func(cfg sensor.SensorConfig, rate int, step float64, fn func(*rand.Rand, float64) float64) (int, float64, map[string]int) {
+		seeds := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+		counts := make([]int, len(seeds))
+		hours := make([]float64, len(seeds))
+		drv := make([]map[string]int, len(seeds))
+		errs := make([]error, len(seeds))
+		winSec := float64(cfg.FFTWindow) / float64(rate)
+		var wg sync.WaitGroup
+		for i, seed := range seeds {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				src := &modelSource{rng: rand.New(rand.NewSource(seed)), rate: float64(rate), total: 3600 * int64(rate), fn: fn, step: step}
+				tr, err := Run(src, cfg)
+				if err != nil {
+					errs[i] = err
+					return
+				}
+				counts[i] = len(tr.Onsets)
+				hours[i] = float64(tr.Windows()-tr.Learning) * winSec / 3600
+				drv[i] = map[string]int{}
+				for _, o := range tr.Onsets {
+					d := o.Signal
+					if o.Band != "" {
+						d += "/" + o.Band
+					}
+					drv[i][d]++
+				}
+			}()
+		}
+		wg.Wait()
+		total, h, drivers := 0, 0.0, map[string]int{}
+		for i := range seeds {
+			if errs[i] != nil {
+				t.Fatal(errs[i])
+			}
+			total += counts[i]
+			h += hours[i]
+			for k, n := range drv[i] {
+				drivers[k] += n
+			}
+		}
+		return total, h, drivers
+	}
+
+	const vibRate = 1600
+	type scen struct {
+		kind string
+		ramp float64
+	}
+	scens := []scen{{"shaft", 0}, {"tone", 0}, {"shaft", 10}, {"tone", 10}, {"shaft", 60}, {"tone", 60},
+		{"shaft", 600}, {"tone", 600}, {"shaft", 3600}, {"tone", 3600}}
+	detSeeds := []int64{1, 2, 3}
+
+	fmt.Printf("\nE-014: candidates of ADR-0012; vibration at %d Hz with gravity, audio at 16000 Hz\n", vibRate)
+	ids := []string{"K0", "K1", "K2", "K3", "K4"}
+	if s := os.Getenv("AVENGE_CANDIDATES"); s != "" {
+		ids = strings.Split(s, ",") // run 2: AVENGE_CANDIDATES=K0,K5
+	}
+	for _, id := range ids {
+		vib := resolve("vibration", vibRate)
+		e014Candidate(id, &vib)
+		aud := resolve("audio", 16000)
+		e014Candidate(id, &aud)
+
+		fa, faH, faDrv := falseAlarms(vib, vibRate, lsb, referenceAxis(1))
+		a1, a1H, _ := falseAlarms(aud, 16000, 1.0/32768, quiet)
+		a2, a2H, _ := falseAlarms(aud, 16000, 1.0/32768, ambient)
+
+		// Detection against the candidate's own no-fault control of the same
+		// length, in parallel over scenarios and seeds.
+		type cell struct {
+			found   int
+			lats    []float64
+			early   int // onsets after learning and before the fault (first 30 s)
+			stepsOK bool
+			inTime  bool
+		}
+		cells := make([]cell, len(scens))
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		var firstErr error
+		for si, sc := range scens {
+			for _, seed := range detSeeds {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					ctl, err := Run(newVibration(seed, vibRate, "none", sc.ramp, 1), vib)
+					if err == nil {
+						gen := newVibration(seed, vibRate, sc.kind, sc.ramp, 1)
+						var tr Trace
+						tr, err = Run(gen, vib)
+						if err == nil {
+							null := map[int]bool{}
+							for _, o := range ctl.Onsets {
+								null[o.Window] = true
+							}
+							early := 0
+							for _, o := range tr.Onsets {
+								if int64(o.Window+1)*int64(tr.WindowSize) <= gen.faultStart {
+									early++
+								}
+							}
+							lat, ok := firstGenuine(tr, null, gen.faultStart, vibRate)
+							mu.Lock()
+							c := &cells[si]
+							c.early += early
+							limit := sc.ramp
+							if sc.ramp == 0 {
+								limit = 2
+							}
+							if ok && lat <= limit {
+								c.found++
+								c.lats = append(c.lats, lat)
+							}
+							mu.Unlock()
+						}
+					}
+					if err != nil {
+						mu.Lock()
+						firstErr = err
+						mu.Unlock()
+					}
+				}()
+			}
+		}
+		wg.Wait()
+		if firstErr != nil {
+			t.Fatal(firstErr)
+		}
+
+		// Audio: a 3 kHz tone of 0.004 over the quiet room from 45 s.
+		toneOK := 0
+		var toneLats []float64
+		for seed := int64(1); seed <= 5; seed++ {
+			fn := func(rng *rand.Rand, ts float64) float64 {
+				v := quiet(rng, ts)
+				if ts >= 45 {
+					v += 0.004 * math.Sin(2*math.Pi*3000*ts)
+				}
+				return v
+			}
+			src := &modelSource{rng: rand.New(rand.NewSource(seed)), rate: 16000, total: 60 * 16000, fn: fn, step: 1.0 / 32768}
+			tr, err := Run(src, aud)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range tr.Onsets {
+				end := float64(int64(o.Window+1)*int64(tr.WindowSize)) / 16000
+				if end >= 45 {
+					if end-45 <= 1 {
+						toneOK++
+						toneLats = append(toneLats, end-45)
+					}
+					break
+				}
+			}
+		}
+
+		// The rule of ADR-0012.
+		pass := map[string]bool{
+			"V1 at most 1 in 10 h":         fa <= 1,
+			"steps within 2 s":             true,
+			"10 s to 10 min ramps in time": true,
+			"nothing in the first 30 s":    true,
+			"A1, A2 at most 1 in 10 h":     a1 <= 1 && a2 <= 1,
+			"audio tone within 1 s, 5/5":   toneOK == 5,
+		}
+		var parts []string
+		for si, sc := range scens {
+			c := cells[si]
+			if c.early > 0 {
+				pass["nothing in the first 30 s"] = false
+			}
+			switch {
+			case sc.ramp == 0 && c.found < 3:
+				pass["steps within 2 s"] = false
+			case sc.ramp > 0 && sc.ramp <= 600 && c.found < 3:
+				pass["10 s to 10 min ramps in time"] = false
+			}
+			p := fmt.Sprintf("%s %s %d/3", sc.kind, rampName(sc.ramp), c.found)
+			if len(c.lats) > 0 {
+				sort.Float64s(c.lats)
+				p += fmt.Sprintf(" (%.1f s)", c.lats[len(c.lats)/2])
+			}
+			if c.early > 0 {
+				p += fmt.Sprintf(" [%d early]", c.early)
+			}
+			parts = append(parts, p)
+		}
+		var failed []string
+		for _, k := range []string{"V1 at most 1 in 10 h", "steps within 2 s", "10 s to 10 min ramps in time",
+			"nothing in the first 30 s", "A1, A2 at most 1 in 10 h", "audio tone within 1 s, 5/5"} {
+			if !pass[k] {
+				failed = append(failed, k)
+			}
+		}
+		verdict := "QUALIFIES"
+		if len(failed) > 0 {
+			verdict = "fails: " + strings.Join(failed, "; ")
+		}
+		sort.Float64s(toneLats)
+		toneMed := math.NaN()
+		if len(toneLats) > 0 {
+			toneMed = toneLats[len(toneLats)/2]
+		}
+		fmt.Printf("\n%s\n", id)
+		fmt.Printf("  V1 false alarms : %d in %.2f h = %.2f per hour (95%% upper %.2f); %s\n", fa, faH, float64(fa)/faH, poissonUpper95(fa)/faH, sortedCounts(faDrv))
+		fmt.Printf("  detection       : %s\n", strings.Join(parts, " | "))
+		fmt.Printf("  audio           : A1 %d in %.2f h, A2 %d in %.2f h; tone %d/5 within 1 s (median %.2f s)\n", a1, a1H, a2, a2H, toneOK, toneMed)
+		fmt.Printf("  verdict         : %s\n", verdict)
+	}
 }

@@ -58,6 +58,16 @@ type Profile struct {
 	// proportionally faster and would absorb a growing fault.
 	BaselineTauSeconds float64
 
+	// The detector of ADR-0012. PersistWindows is how many consecutive
+	// windows above the threshold an onset needs. ReferenceSeconds is how
+	// long the kept reference is learned (0 turns it off); the level is
+	// smoothed with DriftTauSeconds and is in drift from DriftEnter times
+	// the reference until it falls below DriftExit times.
+	PersistWindows        int
+	ReferenceSeconds      float64
+	DriftTauSeconds       float64
+	DriftEnter, DriftExit float64
+
 	SDTEpsilon    float64 // in sample units
 	EnterZ, ExitZ float64 // RMS detector thresholds, in standard deviations
 	MinStdDev     float64 // RMS detector stddev floor, in sample units
@@ -69,8 +79,9 @@ type Profile struct {
 }
 
 var profiles = map[string]Profile{
-	// vibration reproduces sensor.DefaultSensorConfig exactly (a test pins
-	// this): a 1 kHz-class accelerometer on a 50 Hz machine, values in g.
+	// vibration is sensor.DefaultSensorConfig plus the detector of ADR-0012
+	// (a test pins this): a 1 kHz-class accelerometer on a 50 Hz machine,
+	// values in g.
 	"vibration": {
 		Name:            "vibration",
 		Summary:         "machine vibration from an accelerometer",
@@ -79,11 +90,18 @@ var profiles = map[string]Profile{
 		FFTWindow:       512,
 		FlushWindows:    20,
 		BaselineWindows: 10,
-		SDTEpsilon:      0.05,
-		EnterZ:          3.5,
-		ExitZ:           2.5,
-		MinStdDev:       0.002,
-		Input:           InputJSONL,
+		// ADR-0012, chosen by E-014 (candidate K5).
+		BaselineTauSeconds: 30,
+		PersistWindows:     3,
+		ReferenceSeconds:   20,
+		DriftTauSeconds:    30,
+		DriftEnter:         1.5,
+		DriftExit:          1.25,
+		SDTEpsilon:         0.05,
+		EnterZ:             3.5,
+		ExitZ:              2.5,
+		MinStdDev:          0.002,
+		Input:              InputJSONL,
 	},
 	// audio targets ambient sound captured by a microphone, normalised to
 	// full scale = 1.0 (what PCMReader produces). First approximation:
@@ -101,10 +119,16 @@ var profiles = map[string]Profile{
 		// faster than for vibration and absorb a growing fault, so the
 		// baseline gets a time constant instead.
 		BaselineTauSeconds: 30,
-		SDTEpsilon:         0.002,
-		EnterZ:             5.0,
-		ExitZ:              3.5,
-		MinStdDev:          0.0001,
+		// ADR-0012, chosen by E-014 (candidate K5).
+		PersistWindows:   3,
+		ReferenceSeconds: 20,
+		DriftTauSeconds:  30,
+		DriftEnter:       1.5,
+		DriftExit:        1.25,
+		SDTEpsilon:       0.002,
+		EnterZ:           5.0,
+		ExitZ:            3.5,
+		MinStdDev:        0.0001,
 		Bands: []Band{
 			{Name: "low", LoHz: 0, HiHz: 250},
 			{Name: "mid", LoHz: 250, HiHz: 2000},
@@ -190,6 +214,15 @@ func Resolve(s Settings) (Resolved, error) {
 	cfg.BandMinStdDev = p.BandMinStdDev
 	if p.BaselineTauSeconds > 0 {
 		cfg.BaselineAlpha = math.Min(0.5, windowSec/p.BaselineTauSeconds)
+	}
+	cfg.Persist = p.PersistWindows
+	if p.ReferenceSeconds > 0 {
+		cfg.Reference = anomaly.ReferenceConfig{
+			Windows:    windowsFor(0, p.ReferenceSeconds, windowSec, 1),
+			Alpha:      math.Min(0.5, windowSec/p.DriftTauSeconds),
+			EnterRatio: p.DriftEnter,
+			ExitRatio:  p.DriftExit,
+		}
 	}
 
 	res := Resolved{Profile: p, Input: input, Source: s.Source}
@@ -292,6 +325,14 @@ func (r Resolved) Explain() string {
 			c.EnterThreshold, c.ExitThreshold, bandEnter, c.ExitThreshold)},
 		{"adaptation", adaptation(c, windowSec)},
 	}
+	if c.Persist > 1 {
+		rows = append(rows, [2]string{"persistence", fmt.Sprintf("an anomaly needs %d windows in a row above the threshold (%s)",
+			c.Persist, dur(float64(c.Persist)*windowSec))})
+	}
+	if c.Reference.Windows > 0 {
+		rows = append(rows, [2]string{"reference", fmt.Sprintf("first %s kept; drift when a level reaches %.2gx it, clears below %.3gx",
+			dur(float64(c.Reference.Windows)*windowSec), c.Reference.EnterRatio, c.Reference.ExitRatio)})
+	}
 	for i, b := range bands {
 		label := ""
 		if i == 0 {
@@ -310,7 +351,11 @@ func (r Resolved) Explain() string {
 		out += fmt.Sprintf("Capture the sound at exactly %d Hz, mono (arecord -r %d, ffmpeg -ar %d); the engine cannot detect a different rate.\n",
 			c.SampleRate, c.SampleRate, c.SampleRate)
 	}
-	out += "Start the monitor while the signal is in its normal state: the baseline is learned at start.\n"
+	if c.Reference.Windows > 0 {
+		out += "Start the monitor while the signal is in its normal state: the baseline and the reference are learned at start, and the reference is kept until the next start.\n"
+	} else {
+		out += "Start the monitor while the signal is in its normal state: the baseline is learned at start.\n"
+	}
 	for _, w := range r.Warnings {
 		out += "warning: " + w + "\n"
 	}
@@ -321,6 +366,9 @@ func adaptation(c sensor.SensorConfig, windowSec float64) string {
 	alpha := c.BaselineAlpha
 	if alpha <= 0 {
 		alpha = 0.1
+	}
+	if c.Reference.Windows > 0 {
+		return fmt.Sprintf("baseline time constant ~%s (slower drift is measured against the reference)", dur(windowSec/alpha))
 	}
 	return fmt.Sprintf("baseline time constant ~%s (slower drift is absorbed)", dur(windowSec/alpha))
 }

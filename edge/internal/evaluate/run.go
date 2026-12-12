@@ -11,7 +11,7 @@ import (
 // Onset is a change of the combined state into anomaly.
 type Onset struct {
 	Window int    // 0-based window index
-	Signal string // what drove it: "rms" or "band"
+	Signal string // what drove it: "rms", "band" or "drift"
 	Band   string // the band, for a band onset
 }
 

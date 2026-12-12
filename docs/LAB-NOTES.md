@@ -116,6 +116,28 @@ A measuring instrument has one unforgivable failure mode: giving a confident wro
 
 ---
 
+## An explanation that nearly became a decision
+
+**What happened.** E-012 ended with a neat piece of arithmetic: under a ramp, the band detector's spread learns the lag of its own mean, so its z-score settles below 1 and no threshold can catch a slow fault. It was labelled "not tested", and the plan was to build ADR-0012 on it.
+
+**What stopped it.** Writing the predictions for the test (E-013) with actual numbers. With a time constant of 3.2 s the mean lags an hour-long ramp by about 0.1% of the whole change: there is almost no deviation for a spread to swallow. The predictions were written against the arithmetic, before any data. The data agreed with the predictions: for 10-minute and hour-long ramps the deviation is a fraction of a sigma; the spread mechanism exists only for a one-minute ramp.
+
+**The lesson.** A mechanism that explains the result you have is not yet the mechanism. Putting numbers on it before the test is cheap, and it was the numbers, not the test, that raised the doubt first.
+
+---
+
+## The fix that worked on the wrong signal
+
+**What happened.** ADR-0012's candidates were judged on the vibration model and, by a rule written beforehand, also on two audio backgrounds. On vibration, K3 did everything: no false alarm in ten hours and every ramp up to an hour detected. On the audio background whose noise level wanders by 15% every three seconds, it raised ten thousand false onsets.
+
+**Why.** One component, a spread estimated from consecutive windows, was taken from E-013, where the noise was steady. A wander slower than a window and faster than the baseline is invisible to it, so every swing looks like many sigma.
+
+**What saved it.** The rule included audio when nothing suggested audio would be a problem. Had the candidates been judged on the signal they were designed for, K3 would be the default now.
+
+**Also found on the way.** A unit test of persistence, before any run: while the detector counted the windows that would confirm a step, the baseline learned the step from those very windows, and a step held for three windows was never entered.
+
+---
+
 ## Small victories
 
 - **A fake microphone, a real pipeline.** With a stand-in `arecord` producing a live-paced sine, the whole Linux microphone path ran: 256 windows in 16 seconds, rate check green, and after SIGINT or SIGTERM no capture process left behind. The stand-in is not a microphone. It does prove the plumbing.
@@ -135,4 +157,4 @@ Listed here so nobody mistakes silence for success.
 - **No Raspberry Pi numbers.** Nothing about the Pi is claimed until it is measured on one.
 - **Broker outages** are designed for and not yet measured ([E-005](experiments/E-005-broker-outage.md)).
 - **The end of a replay may depend on scheduling.** Found by reading the code while building the scorer, not measured: at the end of the input `edge-filter` stops the worker by cancelling it, while up to two windows of samples may still wait in its input channel, and the manager drops an event when its output buffer is full. A live sensor does not care; the claim that a recorded run replays to identical output ([E-004](experiments/E-004-laptop-microphone.md), step 8) does. The scorer does not use that path ([ADR-0011](adr/0011-score-the-detector-offline-against-labelled-segments.md)); `edge-filter` is unchanged until it is measured.
-- **The detector misses slow faults and raises false alarms on steady vibration.** Measured on a model in [E-010](experiments/E-010-gradual-fault.md) (see "Twenty alarms an hour" above); not yet on a real sensor. The false-alarm pass line now exists ([E-011](experiments/E-011-false-alarms.md)): the vibration profile fails it at 17.5 per hour, all from the bands; the audio profile passes. Which setting makes them is measured ([E-012](experiments/E-012-false-alarm-causes.md)): the thresholds, but every setting of the present detector trades false alarms against detection, and none buys both. What to change in its structure is for an ADR judged by E-010, E-011 and E-012.
+- **The new detector has met only models.** ADR-0012 made slow faults visible and removed the false alarms on the models of E-010 and E-011. The kept reference and its 1.5 ratio have not met a machine whose level wanders with load or temperature, and a short loud event now holds the state for about 40 s, which will matter for recordings cut into clips ([E-009](experiments/E-009-public-datasets.md)). The one-minute tone ramp is caught at 93 to 97% of its length: a margin that real noise may take away.

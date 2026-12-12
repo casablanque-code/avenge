@@ -2,7 +2,7 @@
 
 **Question:** on a steady signal with nothing wrong, how many onsets per hour does the engine raise, what drives them, and how long do they last?
 **Level:** S
-**Status:** run 1 done. Pass line and predictions were committed before the harness existed (commit `877a7da`). H11 not supported: the vibration profile raises about 18 false onsets per hour; the audio profile raised none in 20 hours.
+**Status:** run 2 done, on the detector of [ADR-0012](../adr/0012-a-baseline-that-does-not-learn-the-fault.md): **H11 supported on these models**, no false onset in 10 hours on any background. Run 1 (the engine before; pass line and predictions committed at `877a7da`): H11 not supported: the vibration profile raises about 18 false onsets per hour; the audio profile raised none in 20 hours.
 **Hypotheses:** H11 (new)
 
 ## Why this one
@@ -125,7 +125,45 @@ The harness's own check of the Poisson bound failed the first time: the expected
 - Anything about non-steady backgrounds (speech, television): that is [E-007](E-007-living-room-model.md).
 - A rate of once a day or lower: ten hours cannot show it.
 
+## Run 2
+
+2026-12-12, after ADR-0012 made candidate K5 the default of both profiles. Same harness, seeds and pass line. Raw output:
+
+```text
+E-011: 10 seeds of 3600 s per background
+
+V1 vibration, 1 g (profile vibration, 1600 Hz, window 320 ms)
+  onsets per seed : [0 0 0 0 0 0 0 0 0 0]
+  total           : 0 in 9.99 h scored = 0.00 per hour (95% upper bound 0.30 per hour)
+  driven by       : -
+
+V2 vibration, no gravity (profile vibration, 1600 Hz, window 320 ms)
+  onsets per seed : [0 0 0 0 0 0 0 0 0 0]
+  total           : 0 in 9.99 h scored = 0.00 per hour (95% upper bound 0.30 per hour)
+  driven by       : -
+
+A1 quiet room (profile audio, 16000 Hz, window 64 ms)
+  onsets per seed : [0 0 0 0 0 0 0 0 0 0]
+  total           : 0 in 9.97 h scored = 0.00 per hour (95% upper bound 0.30 per hour)
+  driven by       : -
+
+A2 steady ambient (profile audio, 16000 Hz, window 64 ms)
+  onsets per seed : [0 0 0 0 0 0 0 0 0 0]
+  total           : 0 in 9.97 h scored = 0.00 per hour (95% upper bound 0.30 per hour)
+  driven by       : -
+```
+
+| Background | Run 1 | Run 2 | Pass line | Verdict |
+|---|---|---|---|---|
+| V1 | 175 | **0** (upper bound 0.30 per hour) | at most 1 | **pass** |
+| A1 | 0 | 0 | at most 1 | pass |
+| A2 | 0 | 0 | at most 1 | pass |
+| V2 | 182 | 0 | recorded | - |
+
+**H11 is supported on these models.** What did it, per [E-012](E-012-false-alarm-causes.md) and [E-014](E-014-detector-candidates.md): a 30 s time constant cut them eightfold, and asking for three windows in a row removed the rest, which lasted one or two.
+
 ## Next
 
 1. The cause of the vibration profile's false alarms is measured, not guessed: the same harness with the baseline average lengthened, the threshold raised, and the narrow bands widened, one at a time. That measurement feeds the ADR on the baseline ([E-010](E-010-gradual-fault.md#next)).
-2. Every change to the detector is judged by this pass line (run 2, 3, ...) together with E-010.
+2. Every change to the detector is judged by this pass line (run 2, 3, ...) together with E-010. Run 2 done (above).
+3. Real recordings (E-009, E-004, E-006): models are the easy case.

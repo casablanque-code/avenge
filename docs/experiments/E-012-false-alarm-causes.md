@@ -148,6 +148,8 @@ One observation and one piece of arithmetic point at the structure of the detect
 
 Both belong to the ADR on the baseline and need their own test there.
 
+**Tested since, in [E-013](E-013-spread-learns-drift.md):** the arithmetic holds for a one-minute shaft ramp and is wrong for slow faults. Over 10 minutes and an hour it is the mean, not the spread, that follows the fault, and the deviation left is a fraction of a sigma.
+
 ## What went wrong
 
 Nothing in the run. In the plan, the 10 min detection cells were meant to be read for every variant; the run showed that for variants with frequent false alarms they cannot be (see above). The rule was not changed; the reading is stated next to it.
