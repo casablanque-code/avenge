@@ -116,6 +116,16 @@ A measuring instrument has one unforgivable failure mode: giving a confident wro
 
 ---
 
+## An explanation that nearly became a decision
+
+**What happened.** E-012 ended with a neat piece of arithmetic: under a ramp, the band detector's spread learns the lag of its own mean, so its z-score settles below 1 and no threshold can catch a slow fault. It was labelled "not tested", and the plan was to build ADR-0012 on it.
+
+**What stopped it.** Writing the predictions for the test (E-013) with actual numbers. With a time constant of 3.2 s the mean lags an hour-long ramp by about 0.1% of the whole change: there is almost no deviation for a spread to swallow. The predictions were written against the arithmetic, before any data. The data agreed with the predictions: for 10-minute and hour-long ramps the deviation is a fraction of a sigma; the spread mechanism exists only for a one-minute ramp.
+
+**The lesson.** A mechanism that explains the result you have is not yet the mechanism. Putting numbers on it before the test is cheap, and it was the numbers, not the test, that raised the doubt first.
+
+---
+
 ## Small victories
 
 - **A fake microphone, a real pipeline.** With a stand-in `arecord` producing a live-paced sine, the whole Linux microphone path ran: 256 windows in 16 seconds, rate check green, and after SIGINT or SIGTERM no capture process left behind. The stand-in is not a microphone. It does prove the plumbing.

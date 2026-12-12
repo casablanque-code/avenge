@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/casablanque-code/smart-manufacturing/edge/internal/anomaly"
+	"github.com/casablanque-code/smart-manufacturing/edge/internal/fft"
 	"github.com/casablanque-code/smart-manufacturing/edge/internal/profile"
 	"github.com/casablanque-code/smart-manufacturing/edge/internal/sensor"
 )
@@ -626,4 +627,128 @@ func firstGenuine(tr Trace, null map[int]bool, start int64, rate int) (float64, 
 		return float64(end-start) / float64(rate), true
 	}
 	return 0, false
+}
+
+// TestExperimentSpreadLearnsDrift is the harness of experiment E-013
+// (docs/experiments/E-013-spread-learns-drift.md). It drives the engine's
+// band detector directly, configured as the worker configures it for the
+// vibration profile, and compares its z-score in the last tenth of a ramp
+// with the same deviation over the pre-fault spread and over a spread from
+// window-to-window differences. It prints; it asserts nothing.
+//
+//	AVENGE_EXPERIMENT=spread-drift go test -count=1 -run TestExperimentSpreadLearnsDrift -v ./internal/evaluate
+func TestExperimentSpreadLearnsDrift(t *testing.T) {
+	if os.Getenv("AVENGE_EXPERIMENT") != "spread-drift" {
+		t.Skip("experiment harness; set AVENGE_EXPERIMENT=spread-drift to run")
+	}
+	const rate = 1600
+	res, err := profile.Resolve(profile.Settings{Profile: "vibration", SensorID: "e013", SampleRate: rate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := res.Sensor
+	// The worker's band configuration (sensor.newSensorWorker).
+	bandCfg := anomaly.DefaultBandConfig()
+	bandCfg.WarmupWindows = cfg.BaselineWindows
+	bandCfg.EnterThreshold = cfg.EnterThreshold + 0.5
+	bandCfg.ExitThreshold = cfg.ExitThreshold
+	alpha := alphaOf(cfg)
+	bandCfg.Alpha = alpha
+	W := cfg.FFTWindow
+	winSec := float64(W) / rate
+
+	fmt.Printf("\nE-013: band detector of the vibration profile at %d Hz (window %d, alpha %.2f, enter %.1f); last 10%% of each ramp, medians\n",
+		rate, W, alpha, bandCfg.EnterThreshold)
+	fmt.Printf("%-6s %-7s %4s %8s %9s %8s %8s %11s\n", "fault", "ramp", "seed", "z", "z frozen", "spread x", "z diff", "verdict")
+	for _, kind := range []string{"tone", "shaft"} {
+		watch := map[string]string{"tone": "fault", "shaft": "harmonic"}[kind]
+		for _, ramp := range []float64{60, 600, 3600} {
+			for _, seed := range []int64{1, 2, 3} {
+				gen := newVibration(seed, rate, kind, ramp, 1)
+				bd := anomaly.NewBandDetector(anomaly.DefaultBands(rate), bandCfg)
+				proc := fft.NewProcessor(W, rate)
+				buf := make([]float64, W)
+				idx := -1
+				var prevMean, prevStd, s0, vd, prevX float64
+				haveX := false
+				var zs, zf, ratio, zd []float64
+				for k := 0; ; k++ {
+					full := true
+					for i := 0; i < W; i++ {
+						smp, err := gen.Next()
+						if err != nil {
+							full = false
+							break
+						}
+						buf[i] = smp.Value
+					}
+					if !full {
+						break
+					}
+					mean := 0.0
+					for _, x := range buf {
+						mean += x
+					}
+					mean /= float64(W)
+					for i := range buf {
+						buf[i] -= mean
+					}
+					freqs, power := proc.PowerSpectrum(buf)
+					bd.Update(freqs, power)
+					st := bd.Bands()
+					if idx < 0 {
+						for i, b := range st {
+							if b.Band.Name == watch {
+								idx = i
+							}
+						}
+					}
+					b := st[idx]
+					x := b.BandRMS
+					if haveX {
+						d := x - prevX
+						if vd == 0 {
+							vd = d * d / 2
+						} else {
+							vd = (1-alpha)*vd + alpha*d*d/2
+						}
+					}
+					endSec := float64(k+1) * winSec
+					if endSec <= normalSec {
+						s0 = b.StdDev // the spread just before the fault
+					}
+					from, to := normalSec+0.9*ramp, normalSec+ramp
+					if k >= cfg.BaselineWindows+1 && endSec > from && endSec <= to {
+						dev := x - prevMean
+						zs = append(zs, b.ZScore)
+						zf = append(zf, dev/s0)
+						ratio = append(ratio, prevStd/s0)
+						zd = append(zd, dev/math.Sqrt(vd))
+					}
+					prevMean, prevStd, prevX, haveX = b.Mean, b.StdDev, x, true
+				}
+				mz, mf, mr, md := median(zs), median(zf), median(ratio), median(zd)
+				verdict := "neither"
+				switch {
+				case mz < 1.5 && mf > 4 && mr > 2:
+					verdict = "confirmed"
+				case mf < 4 || mz > 1.5:
+					verdict = "refuted"
+				}
+				fmt.Printf("%-6s %-7s %4d %8.2f %9.2f %8.2f %8.2f %11s\n", kind, rampName(ramp)[5:], seed, mz, mf, mr, md, verdict)
+			}
+		}
+	}
+}
+
+func median(xs []float64) float64 {
+	if len(xs) == 0 {
+		return math.NaN()
+	}
+	s := append([]float64(nil), xs...)
+	sort.Float64s(s)
+	if len(s)%2 == 1 {
+		return s[len(s)/2]
+	}
+	return (s[len(s)/2-1] + s[len(s)/2]) / 2
 }
