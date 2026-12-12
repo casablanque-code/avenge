@@ -88,3 +88,4 @@ The tool counts; it has no pass line. The pass line stays in the experiment file
 | [E-010](E-010-gradual-fault.md) | Does it notice a fault that grows slowly, with gravity on the axis? | S | run 1 done: no; 17-21 false alarms per hour |
 | [E-011](E-011-false-alarms.md) | How often does it cry wolf on a machine with nothing wrong? | S | run 1 done: vibration 17.5 per hour, audio 0 in 20 h |
 | [E-012](E-012-false-alarm-causes.md) | Which setting makes the vibration profile cry wolf, and what does changing it cost? | S | run 1 done: thresholds, at the cost of detection; no setting buys both |
+| [E-013](E-013-spread-learns-drift.md) | Is a slow fault absorbed by the spread or by the mean? | S | planned |
