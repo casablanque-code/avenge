@@ -125,6 +125,20 @@ Predictions:
 
 Run 2 of this experiment with one new candidate, **K5 = the 30 s time constant with the present spread (A without the difference-based spread) + B + C**, written down with predictions before it runs, the rule unchanged. If K5 qualifies, ADR-0012 is accepted with it; if not, the record says so.
 
+## Run 2: plan (written before it runs)
+
+**Candidate.** K5: time constant 30 s, the spread as it is (around the mean), persistence of 3 windows, the kept reference as in K3. The RMS stays with its DC part (D changed nothing in run 1). K0 is run again alongside as the check that nothing else moved.
+
+**Rule.** Unchanged, as in ADR-0012.
+
+**Predictions.**
+
+- **Q1.** V1: at most 1 false onset in 10 hours. E-012's F1b (the same fast detector without persistence) had 21, in episodes of one or two windows.
+- **Q2.** A1 and A2: none. For audio K5 is the audio profile plus persistence and the reference; the profile already has the 30 s time constant and none in 20 hours.
+- **Q3.** Steps within 2 s (about 0.7 s); every 10 s ramp; the one-minute shaft ramps (F1b found them at 3.3 s).
+- **Q4.** The one-minute tone ramp is where K5 fails: F1b found it in 1 seed of 3, persistence will not help, and the reference, smoothed over 30 s, crosses 1.5 later than the minute. So **K5 does not qualify**, by that one line.
+- **Q5.** 10 min and 1 h ramps all found, by drift, at about the times of K3.
+
 ## What this will not show
 
 Anything about real machines, whose level wanders with load and temperature: that decides whether a 1.5 ratio and a 20 s reference are usable, and it is for E-009 and E-006.
