@@ -34,6 +34,7 @@ Statuses are deliberately blunt. **Supported** means a recorded test passed on t
 | H8 | The engine copes with a background that is not steady | **Not supported in simulation.** A lasting change keeps it in anomaly until restart; a non-stationary background produces onsets. Real rooms not yet tried. | [E-007](experiments/E-007-living-room-model.md), [E-004](experiments/E-004-laptop-microphone.md) (planned) |
 | H9 | The detectors find real faults in real recordings made by others, at a false-alarm rate we can state | **Not tested.** No public recording has been fed to the engine yet. Steady machines (fan, pump) are the expected fit; valve and slide rail are expected to fail. | [E-009](experiments/E-009-public-datasets.md) (planned) |
 | H10 | The engine notices a fault that grows gradually, not only one that appears at once | **Not supported on a model of the reference sensor.** Steps are seen in the first window; a threefold rise over 10 s mostly; nothing that takes a minute or more can be told from noise. The baseline follows the fault. | [E-010](experiments/E-010-gradual-fault.md) (run 1) |
+| H11 | On a steady signal the engine raises at most one false alarm in ten hours | **Not tested as such.** E-010's control (vibration, reference sensor model) gave 17 to 21 per hour; the pass line is written, the run is not done. | [E-011](experiments/E-011-false-alarms.md) (planned) |
 
 A result counts as demonstrated only when the test and its outcome are written down.
 
