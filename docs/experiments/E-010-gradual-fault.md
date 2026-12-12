@@ -2,7 +2,7 @@
 
 **Question:** does the engine notice a fault that grows gradually instead of appearing at once, and does the RMS detector still see vibration when the axis also carries the 1 g of gravity that a real accelerometer delivers?
 **Level:** S
-**Status:** planned. Pass line and predictions written before the harness exists.
+**Status:** run 1 done. Pass line and predictions were committed before the harness existed (commit `1c86681`). H10 not supported; a false-alarm rate of 17 to 21 onsets per hour on a steady signal found on the way.
 **Hypotheses:** H10 (new), H2
 
 ## Why this one
@@ -54,7 +54,11 @@ If P2 and P3 hold, H10 is **not supported**, and the detector's baseline (not it
 
 ## Setup
 
-Filled in at the run.
+- Source revision: branch `exp/e010-gradual-fault`, plan at `1c86681`, harness `edge/internal/evaluate/experiment_test.go` committed together with this result. The result is deterministic given the seeds.
+- Machine: Intel Core i5-8365U @ 1.60 GHz, 6 CPUs visible, Ubuntu 24.04.4 LTS under WSL2, Go 1.27.0.
+- Profile: `vibration` at `SENSOR_SAMPLE_RATE=1600`, nothing overridden: 512-sample windows (0.32 s), 10 windows learned (3.2 s), baseline factor 0.1 per window (time constant 3.2 s), anomaly above 3.5 sigma (RMS) or 4.0 (bands), clears below 2.5.
+- Signal: as described above, generated in the harness, seeds 1 to 3. Engine run offline through `evaluate.Run`, scored with `evaluate.Score`.
+- Core stack: off.
 
 ## Commands
 
@@ -65,10 +69,98 @@ AVENGE_EXPERIMENT=gradual-fault go test -count=1 -run TestExperimentGradualFault
 
 ## Run 1
 
-Not yet.
+2026-12-12. Raw output:
 
-## What this will not show
+```text
+control: no fault, 3690 s
+  seed 1: 21 onsets (20.5 per hour) at [49.6 s 51.2 s 122.6 s 207.4 s 409.6 s 900.2 s 973.1 s 1098.6 s 1145.3 s 1304.6 s 1491.2 s 1505.0 s 1679.4 s 1714.2 s 1734.7 s 2074.2 s 2664.3 s 2849.0 s 2979.8 s 3011.2 s 3170.2 s]
+  seed 2: 20 onsets (19.5 per hour) at [3.5 s 5.1 s 239.0 s 759.7 s 1337.6 s 1379.5 s 1415.7 s 1615.7 s 1620.8 s 1968.0 s 2089.6 s 2388.8 s 2395.2 s 2558.7 s 2586.6 s 2965.4 s 3154.9 s 3309.8 s 3336.3 s 3647.7 s]
+  seed 3: 17 onsets (16.6 per hour) at [32.6 s 39.4 s 713.6 s 1247.0 s 1441.6 s 1520.6 s 1794.2 s 2048.6 s 2155.2 s 2627.2 s 2966.4 s 3071.0 s 3366.4 s 3413.8 s 3498.2 s 3566.4 s 3573.8 s]
+
+E-010: vibration profile at 1600 Hz, window 512, baseline 10 windows, alpha 0.10
+
+scenario                 seed detected   latency  ramp done driven by        false  abn in A  RMS max z RMS in A not null first latency
+shaft step                  1      yes     0.1 s          - band/shaft           0      100%       1.18      no        1        0.1 s
+shaft step                  2      yes     0.1 s          - band/harmonic        2      100%       1.18      no        1        0.1 s
+shaft step                  3      yes     0.1 s          - band/shaft           0      100%       1.76      no        1        0.1 s
+shaft ramp 10 s             1      yes     1.0 s        10% band/harmonic        0       99%       1.04      no        1        1.0 s
+shaft ramp 10 s             2      yes     0.4 s         4% band/harmonic        2      100%       0.76      no        1        0.4 s
+shaft ramp 10 s             3      yes     1.0 s        10% band/harmonic        0       99%       1.02      no        1        1.0 s
+shaft ramp 1 min            1      yes    19.6 s        33% band/shaft           0        1%       0.84      no        0            -
+shaft ramp 1 min            2       no         -          - -                    2        0%       1.08      no        0            -
+shaft ramp 1 min            3      yes     2.6 s         4% band/fault           0        1%       0.94      no        0            -
+shaft ramp 10 min           1      yes    19.6 s         3% band/shaft           0        0%       0.90      no        4       87.8 s
+shaft ramp 10 min           2      yes   209.0 s        35% band/shaft           2        0%       1.04      no        5      226.6 s
+shaft ramp 10 min           3      yes     2.6 s         0% band/fault           0        0%       0.95      no        2      143.8 s
+shaft ramp 1 h              1      yes    19.6 s         1% band/shaft           0        0%       1.04      no        8      230.2 s
+shaft ramp 1 h              2      yes   209.0 s         6% band/shaft           2        0%       1.01      no        4      469.2 s
+shaft ramp 1 h              3      yes     2.6 s         0% band/fault           0        0%       0.97      no        9      278.2 s
+tone step                   1      yes     0.1 s          - band/fault           0      100%       0.79      no        1        0.1 s
+tone step                   2      yes     0.1 s          - band/fault           2      100%       0.65      no        1        0.1 s
+tone step                   3      yes     0.1 s          - band/fault           0      100%       1.01      no        1        0.1 s
+tone ramp 10 s              1      yes    19.6 s       100% band/shaft           0        0%       0.79      no        0            -
+tone ramp 10 s              2      yes     3.3 s        33% band/fault           2        0%       0.65      no        1        3.3 s
+tone ramp 10 s              3      yes     2.6 s        26% band/fault           0       96%       1.01      no        1        3.3 s
+tone ramp 1 min             1      yes    19.6 s        33% band/shaft           0        1%       0.84      no        0            -
+tone ramp 1 min             2       no         -          - -                    2        0%       1.13      no        0            -
+tone ramp 1 min             3      yes     2.6 s         4% band/fault           0        1%       0.97      no        0            -
+tone ramp 10 min            1      yes    19.6 s         3% band/shaft           0        0%       0.89      no        2       87.8 s
+tone ramp 10 min            2      yes   209.0 s        35% band/shaft           2        0%       1.02      no        5      226.6 s
+tone ramp 10 min            3      yes     2.6 s         0% band/fault           0        0%       0.94      no        3       88.1 s
+tone ramp 1 h               1      yes    19.6 s         1% band/shaft           0        0%       1.02      no        9      663.8 s
+tone ramp 1 h               2      yes   209.0 s         6% band/shaft           2        0%       1.02      no       15      289.0 s
+tone ramp 1 h               3      yes     2.6 s         0% band/fault           0        0%       0.98      no        5      143.8 s
+shaft step, no gravity      1      yes     0.1 s          - band/shaft           0      100%      22.23     yes        1        0.1 s
+shaft step, no gravity      2      yes     0.1 s          - band/harmonic        0      100%      22.24     yes        1        0.1 s
+shaft step, no gravity      3      yes     0.1 s          - band/shaft           0      100%      22.31     yes        1        0.1 s
+```
+
+Columns: *detected* and *latency* are the evaluator's (the first onset inside the fault segment); *ramp done* is the share of the ramp completed at that moment; *false* counts onsets in the 30 s before the fault; *abn in A* is the share of fault windows in anomaly; *RMS max z* and *RMS in A* come from a second copy of the RMS detector fed the same windows; *not null* counts onsets in the fault that the control does not have within one window, and *first latency* is the first of them.
+
+### What went wrong, and what was added after the first look
+
+The first output had no control. It showed "detections" of the 1-minute, 10-minute and 1-hour ramps at exactly the same latencies (19.6 s, 209.0 s and 2.6 s for seeds 1, 2 and 3), whatever the ramp and whatever the kind of fault. A detection cannot be independent of the fault. So a control was added: the same seeds without any fault, 3,690 s long. Every sample draws the same noise in every scenario, so an onset that the control has at the same window is the noise. **The pass line was not changed**; the control only shows how to read it. Its limit: once a fault has moved the baseline, the noise onsets of the two runs drift apart, so later onsets that differ from the control are not automatically detections (see below).
+
+## Observed vs expected
+
+Judged against the pass line as committed in `1c86681`:
+
+| Pass line | Result | Verdict |
+|---|---|---|
+| Steps, with gravity, onset within 2 s | All six (shaft, tone; three seeds) at 0.1 s, the first window | pass |
+| 10 s ramps, onset before complete | Shaft: all three seeds, at 4 to 10% of the ramp. Tone: seeds 2 and 3 at 3.3 s, 33% of the ramp (for seed 3 the evaluator's first onset, at 2.6 s, is the control's); seed 1 only at 19.6 s, which the control has too | **fail** (tone, seed 1) |
+| 1 min ramps, onset before complete | No onset that the control does not have, in any seed, either kind. Seed 2 has no onset at all | **fail** |
+| 10 min ramps, onset before complete | The first onsets are the control's. Later ones differ from the control (first after 88 to 227 s), at a rate no higher than the control's false alarms, and the engine spends 0% of the fault windows in anomaly | **fail**: nothing that can be told from noise |
+| 1 h ramps | As for 10 minutes. After the ramp the machine vibrates three times as hard, or carries a new 0.02 g tone, and the engine is in anomaly in 0% of the windows: the change is entirely absorbed | recorded |
+| No false onset in the normal part | Seed 2: two onsets, at 3.5 s and 5.1 s, right after learning ends | **fail** |
+| RMS detector under gravity | Shaft step with 1 g: RMS max z 1.18 to 1.76, never in anomaly. Without gravity: 22.2, in anomaly | **RMS blind under gravity** |
+
+**H10 is not supported.** On this model the engine notices a fault that appears within a few seconds and does not notice one that takes a minute or longer: the baseline follows it.
+
+Predictions:
+
+- **P1** held. Steps were seen in the first window. With gravity they were carried by a band (`shaft`, `harmonic`, `fault`), never by `rms`; without gravity a band still came first, and the RMS detector entered anomaly too.
+- **P2** and **P3** held: no ramp of a minute or longer was detected distinguishably from noise, of either kind.
+- **P4** was wrong in an instructive way: 10 s shaft ramps were caught early (4 to 10% of the ramp), not near their end; tone ramps at a third of the ramp, or not at all. A threefold rise within 10 s is fast against a 3.2 s time constant only at its start.
+- **P5** was wrong. Seed 2 raised two onsets 0.3 s and 1.9 s after learning ended.
+
+### The finding that was not asked for: twenty alarms an hour
+
+The control is a steady machine with nothing wrong, and the engine raises 21, 20 and 17 onsets in an hour (seeds 1, 2, 3): one false alarm every three minutes or so. The pass line of this experiment did not ask about it, so it is recorded here and not judged. It is the more serious result. A z-score threshold of 3.5 or 4 sigma suggests a false alarm per many hours; five detectors (RMS and four bands) compared every 0.32 s against a baseline whose spread is itself estimated from a 3.2 s average make that suggestion wrong. The vibration defaults were only ever exercised on the simulator, whose shaft vibration is about thirty times larger than this model's.
+
+## What went wrong
+
+- The first output was read with the wrong assumption: that an onset inside the fault segment is a detection. With a false-alarm rate of twenty an hour, a long segment always contains onsets. Per-segment truth needs a control whenever the segment is long against the time between false alarms; the evaluator's rules say how an onset is attributed, not whether it is caused. Recorded in [LAB-NOTES](../LAB-NOTES.md).
+
+## What this does not show
 
 - Anything about a real machine, a real sensor or a real mounting: it is a model, and a crude one (no resonances, no load changes, no temperature drift).
 - How slowly a fault may grow before the engine misses it in general; only these five ramp times.
 - Anything about the audio profile, whose baseline time constant is 30 s, not 3.2 s.
+- Whether the false-alarm rate on a real sensor is higher or lower: the model's noise is white and stationary, a real machine's is neither.
+
+## Next
+
+1. The baseline is what has to change, not the thresholds: a reference learned at commissioning and kept, next to the fast baseline, and an RMS without the DC part. That is a decision for an ADR, judged by this experiment and by a false-alarm pass line on the control, written before the change.
+2. A pass line for the false-alarm rate on a steady signal, in its own experiment or as a run 2 of this one, before any detector change.
+3. Run 2 of this experiment on the changed detector, same seeds, same harness, same pass line.

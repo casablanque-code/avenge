@@ -90,6 +90,20 @@ A measuring instrument has one unforgivable failure mode: giving a confident wro
 
 ---
 
+## Twenty alarms an hour, and detections that were not
+
+**What we did.** E-010 asked whether the engine notices a fault that grows slowly. Its pass line and predictions were committed before the harness existed. The signal is a model of the reference sensor as it really is: 1 g of gravity on the Z axis, a 30 mg shaft vibration, sensor noise and the 3.9 mg step of the ADXL345. Until then every vibration test used the simulator, whose shaft vibration is 1 g.
+
+**What we saw first.** Ramps of a minute, ten minutes and an hour all "detected", at 19.6 s, 209.0 s and 2.6 s for seeds 1, 2 and 3. The same three numbers for every ramp and for both kinds of fault.
+
+**What it was.** A detection that does not depend on the fault is not a detection. A control run without any fault, with the same noise, raised its onsets at exactly those moments. The engine raises 17 to 21 onsets an hour on a steady machine with nothing wrong, so any segment a few minutes long contains one. The evaluator attributes an onset to a segment; it cannot say what caused it.
+
+**What the control then showed.** Steps: seen at once. A threefold rise over 10 s: mostly seen. Anything over a minute or longer: absorbed by the baseline, with the engine in anomaly in 0% of the windows after the fault had fully grown. And the RMS detector, which sees gravity as part of the signal, never reacted to a vibration step at all (z at most 1.2 to 1.8, against 22 without gravity).
+
+**The lesson.** Two of them. A detector tested only on a simulator whose signal is thirty times larger than a real one has not been tested on the noise it will meet. And when the time between false alarms is shorter than the segment you score, an onset inside the segment proves nothing: score against a control.
+
+---
+
 ## A helper script named after the standard library
 
 **What happened.** A pull request that changed nothing in Python failed in CI: the simulator died at its first line, with `module 'inspect' has no attribute 'signature'`. The end-to-end job then fed the engine nothing and failed on missing data.
@@ -121,4 +135,4 @@ Listed here so nobody mistakes silence for success.
 - **No Raspberry Pi numbers.** Nothing about the Pi is claimed until it is measured on one.
 - **Broker outages** are designed for and not yet measured ([E-005](experiments/E-005-broker-outage.md)).
 - **The end of a replay may depend on scheduling.** Found by reading the code while building the scorer, not measured: at the end of the input `edge-filter` stops the worker by cancelling it, while up to two windows of samples may still wait in its input channel, and the manager drops an event when its output buffer is full. A live sensor does not care; the claim that a recorded run replays to identical output ([E-004](experiments/E-004-laptop-microphone.md), step 8) does. The scorer does not use that path ([ADR-0011](adr/0011-score-the-detector-offline-against-labelled-segments.md)); `edge-filter` is unchanged until it is measured.
-- **Two suspicions about the detector, from a review in December 2026.** A throwaway probe (not committed, so by our own rules not a result yet) suggested that the baseline absorbs a fault that grows over seconds to an hour (vibration: a threefold rise gave no onset), and that the RMS detector, which sees the signal with its DC part, cannot see a doubling of a 20 mg vibration on top of 1 g of gravity, which is what a real Z axis delivers. The simulator puts 1 g of vibration on 1 g of gravity, so it cannot show this. Both go into an experiment with a committed harness before anything in the detector changes.
+- **The detector misses slow faults and raises false alarms on steady vibration.** Measured on a model in [E-010](experiments/E-010-gradual-fault.md) (see "Twenty alarms an hour" above); not yet on a real sensor. What to change in the baseline is not decided; it needs an ADR judged by E-010 and by a false-alarm pass line written before the change.
