@@ -16,3 +16,4 @@ These were written after the fact, from the code, the reviews and the mistakes i
 | [0008](0008-trust-the-sample-rate-then-verify-it.md) | Trust the configured sample rate, then verify it |
 | [0009](0009-capture-the-microphone-with-the-system-tool.md) | Capture the microphone with the system's own tool |
 | [0010](0010-a-setup-wizard-that-writes-env.md) | A setup wizard that writes `.env`, and a doctor that reads it |
+| [0011](0011-score-the-detector-offline-against-labelled-segments.md) | Score the detector offline, against labelled segments |

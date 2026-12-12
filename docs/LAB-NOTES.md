@@ -78,6 +78,18 @@ A measuring instrument has one unforgivable failure mode: giving a confident wro
 
 ---
 
+## Tests that CI never ran
+
+**What we found.** While adding tests for the new scorer we looked for the CI step that would run them. There was none. The test step ran `go test ./internal/...`; everything under `edge/cmd/` (the check that `--help` describes every setting of `edge/.env.example`, the recording tests, the run report, the input flag combinations, about 1,100 lines of tests of the `avenge` wizard) ran only when somebody typed `go test ./...` by hand. [TESTING](TESTING.md) listed several of them as what CI checks.
+
+**Why nobody noticed.** The tests passed whenever they were run, so nothing was ever red. A check that cannot fail in the place where you look for failures looks exactly like a check that passes.
+
+**What we changed.** A CI step runs `go test -race ./cmd/...`. The commands' tests had never run under the race detector; if it finds something, that goes here.
+
+**The lesson.** A test protects what the pipeline runs, not what the repository contains. When a document says "CI checks X", there should be a line in the workflow you can point at.
+
+---
+
 ## Small victories
 
 - **A fake microphone, a real pipeline.** With a stand-in `arecord` producing a live-paced sine, the whole Linux microphone path ran: 256 windows in 16 seconds, rate check green, and after SIGINT or SIGTERM no capture process left behind. The stand-in is not a microphone. It does prove the plumbing.
@@ -96,3 +108,5 @@ Listed here so nobody mistakes silence for success.
 - **No way to declare a new normal.** The baseline is frozen while the engine is in anomaly, so a lasting change (a fan, a TV) keeps it there until restart. Found in a simulation before any real room ([E-007](experiments/E-007-living-room-model.md)); what to do about it is not decided.
 - **No Raspberry Pi numbers.** Nothing about the Pi is claimed until it is measured on one.
 - **Broker outages** are designed for and not yet measured ([E-005](experiments/E-005-broker-outage.md)).
+- **The end of a replay may depend on scheduling.** Found by reading the code while building the scorer, not measured: at the end of the input `edge-filter` stops the worker by cancelling it, while up to two windows of samples may still wait in its input channel, and the manager drops an event when its output buffer is full. A live sensor does not care; the claim that a recorded run replays to identical output ([E-004](experiments/E-004-laptop-microphone.md), step 8) does. The scorer does not use that path ([ADR-0011](adr/0011-score-the-detector-offline-against-labelled-segments.md)); `edge-filter` is unchanged until it is measured.
+- **Two suspicions about the detector, from a review in December 2026.** A throwaway probe (not committed, so by our own rules not a result yet) suggested that the baseline absorbs a fault that grows over seconds to an hour (vibration: a threefold rise gave no onset), and that the RMS detector, which sees the signal with its DC part, cannot see a doubling of a 20 mg vibration on top of 1 g of gravity, which is what a real Z axis delivers. The simulator puts 1 g of vibration on 1 g of gravity, so it cannot show this. Both go into an experiment with a committed harness before anything in the detector changes.

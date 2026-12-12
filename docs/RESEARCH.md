@@ -66,6 +66,8 @@ We only publish a hardware, performance or reliability claim when it is both per
 
 Decide the pass line before looking at the data. Then write down, per experiment ([template](experiments/TEMPLATE.md)): the source revision, OS, CPU and Go version, profile, sample rate, window and thresholds, the signal and its seed or a description of the recording, duration, the exact commands, the raw output, the expected and the observed result, and everything that went wrong. Keep synthetic and physical results in separate files. Failed and inconclusive runs stay in the record.
 
+When the truth is known per stretch of a recording (a public dataset, a stream built from labelled clips), the numbers are computed by `avenge-eval` under rules fixed before any data ([ADR-0011](adr/0011-score-the-detector-offline-against-labelled-segments.md)), not read off the console.
+
 The index and the rules: [docs/experiments/](experiments/README.md).
 
 ## 6. Known limits

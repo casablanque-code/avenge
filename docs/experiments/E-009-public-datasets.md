@@ -2,7 +2,7 @@
 
 **Question:** how does the engine do on real machine recordings made by other people, where somebody else already knows which parts are normal and which are not: does it notice the faults, and how often does it cry wolf?
 **Level:** P (new: real recordings, public data, made by others; see [RESEARCH.md](../RESEARCH.md#evidence-levels))
-**Status:** planned. Nothing downloaded, nothing run. The conversion tool does not exist yet.
+**Status:** planned. Nothing downloaded, nothing run. The scorer exists (`avenge-eval`, [ADR-0011](../adr/0011-score-the-detector-offline-against-labelled-segments.md)); the conversion scripts for the datasets do not.
 **Hypotheses:** H9 (new), H6, H8
 
 ## Why this one
@@ -67,7 +67,13 @@ If a pass line turns out to be wrong for a reason that has nothing to do with th
 
 ## Commands
 
-To be filled when the conversion tool exists. The shape: download and hash the archive, build the stream and the manifest for one machine model, run `edge-filter --no-mqtt --input stream.pcm` with the audio profile, read the events, score them against the manifest with one script, and keep the script's output in this file.
+To be filled when the conversion scripts exist. The shape: download and hash the archive, build the stream and its manifest for one machine model (the manifest format is in [the experiments README](README.md#scoring-a-run-against-known-truth)), then
+
+```
+./edge/avenge-eval --segments --json fan-id00.json fan-id00.manifest.json > fan-id00.md
+```
+
+and keep the report in this file. How the pass line reads off the report: "false onsets on normal clips after the baseline" is the `onsets` of the normal column against its `segments scored` (at most 1 per 60); "abnormal clips with an onset inside" is the row of that name (at least 60%). Onsets on joins and segments entered already in anomaly are reported next to them and read, not hidden.
 
 ## Run 1
 
@@ -82,6 +88,6 @@ Not yet.
 
 ## Next
 
-1. The conversion and scoring tool (one script per dataset, tests with synthetic input, no data in the repository).
+1. The conversion scripts, one per dataset, tested with synthetic input, no data in the repository. The scoring is done: `avenge-eval` ([ADR-0011](../adr/0011-score-the-detector-offline-against-labelled-segments.md)).
 2. Andrew accepts or changes the pass line above.
 3. Run 1 on MIMII fan, model 00, then pump; IMS set 2 after that.

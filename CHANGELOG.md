@@ -11,6 +11,12 @@ Entries for 0.1.0 to 0.2.4 were reconstructed from the git history and the conte
 ### Added
 
 - `docs/experiments/E-009-public-datasets.md`: plan to run the engine on public recordings with known faults (MIMII sound, NASA IMS bearing vibration), with the pass line and the predictions written before any data is touched; new evidence level `P` and hypothesis H9 in `docs/RESEARCH.md`. Planned only; nothing has been downloaded or run.
+- **`avenge-eval`, the scorer of experiments** ([ADR-0011](docs/adr/0011-score-the-detector-offline-against-labelled-segments.md)): runs the engine over a recording whose truth is known (a stream plus a JSON manifest of `normal` and `abnormal` segments) and prints a markdown report for an experiment record: false onsets per hour on normal segments, abnormal segments with an onset, segments entered already in anomaly, onsets on joins between clips, latency, and with `--json` the same as JSON for comparing runs. It runs the same per-sensor pipeline as `edge-filter`, offline and synchronously (no `.env`, no MQTT, nothing dropped), checks the stream against the manifest's SHA-256, refuses a run whose learning period is not wholly normal, and cross-checks its counts with the engine's. The rules of scoring are in `docs/experiments/README.md`. A research tool: built from source (`go build ./cmd/avenge-eval`), not in the release archives. Tested on hand-made traces and synthetic clips; not yet run on a public dataset.
+- `sensor.NewOfflineWorker` and `SensorWorker.Ingest`: the per-sensor pipeline driven from one goroutine, for offline evaluation.
+
+### Fixed
+
+- CI never ran the tests in `edge/cmd/` (the `--help` and `.env.example` drift check, recording, the run report, the whole `avenge` wizard): the test step covered `./internal/...` only, while `docs/TESTING.md` listed those tests as CI checks. A new step runs `go test -race ./cmd/...`.
 
 ## [0.5.1] - 2026-11-09
 
