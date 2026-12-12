@@ -274,12 +274,6 @@ func TestExperimentFalseAlarms(t *testing.T) {
 		t.Skip("experiment harness; set AVENGE_EXPERIMENT=false-alarms to run")
 	}
 	const hour = 3600.0
-	vib := func(gravity float64) func(*rand.Rand, float64) float64 {
-		return func(rng *rand.Rand, t float64) float64 {
-			w := 2 * math.Pi * t
-			return gravity + 0.03*math.Sin(w*50) + 0.010*math.Sin(w*100) + 0.004*math.Sin(w*150) + 0.012*rng.NormFloat64()
-		}
-	}
 	quiet := func(rng *rand.Rand, t float64) float64 {
 		return 0.020*math.Sin(2*math.Pi*120*t) + rng.NormFloat64()*0.004
 	}
@@ -293,8 +287,8 @@ func TestExperimentFalseAlarms(t *testing.T) {
 		step        float64
 		fn          func(*rand.Rand, float64) float64
 	}{
-		{"V1 vibration, 1 g", "vibration", 1600, lsb, vib(1)},
-		{"V2 vibration, no gravity", "vibration", 1600, lsb, vib(0)},
+		{"V1 vibration, 1 g", "vibration", 1600, lsb, referenceAxis(1)},
+		{"V2 vibration, no gravity", "vibration", 1600, lsb, referenceAxis(0)},
 		{"A1 quiet room", "audio", 16000, 1.0 / 32768, quiet},
 		{"A2 steady ambient", "audio", 16000, 1.0 / 32768, ambient},
 	}
@@ -388,6 +382,17 @@ func TestExperimentFalseAlarms(t *testing.T) {
 	}
 }
 
+// referenceAxis is the steady Z axis of the reference sensor, the model of
+// E-010's control and E-011's V1/V2 (before quantisation): gravity, a 50 Hz
+// shaft with two harmonics, white sensor noise. It draws one normal number
+// per sample, like vibration.Next, so the same seed gives the same noise.
+func referenceAxis(gravity float64) func(*rand.Rand, float64) float64 {
+	return func(rng *rand.Rand, t float64) float64 {
+		w := 2 * math.Pi * t
+		return gravity + 0.03*math.Sin(w*50) + 0.010*math.Sin(w*100) + 0.004*math.Sin(w*150) + 0.012*rng.NormFloat64()
+	}
+}
+
 // modelSource yields fn(rng, t) at a fixed rate, quantised to step.
 type modelSource struct {
 	rng      *rand.Rand
@@ -457,4 +462,168 @@ func TestPoissonUpper95(t *testing.T) {
 			t.Errorf("k=%d: %.4f, want %.3f", k, got, want)
 		}
 	}
+}
+
+// TestExperimentFalseAlarmCauses is the harness of experiment E-012
+// (docs/experiments/E-012-false-alarm-causes.md): variants of the vibration
+// profile, each measured for false alarms (E-011's V1) and for detection
+// (E-010's scenarios). It prints; it asserts nothing. Skipped unless asked:
+//
+//	AVENGE_EXPERIMENT=false-alarm-causes go test -count=1 -timeout 30m -run TestExperimentFalseAlarmCauses -v ./internal/evaluate
+func TestExperimentFalseAlarmCauses(t *testing.T) {
+	if os.Getenv("AVENGE_EXPERIMENT") != "false-alarm-causes" {
+		t.Skip("experiment harness; set AVENGE_EXPERIMENT=false-alarm-causes to run")
+	}
+	const rate = 1600
+	base, err := profile.Resolve(profile.Settings{Profile: "vibration", SensorID: "e012", SampleRate: rate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	winSec := float64(base.Sensor.FFTWindow) / rate
+	tau := func(sec float64) func(*sensor.SensorConfig) {
+		return func(c *sensor.SensorConfig) { c.BaselineAlpha = winSec / sec }
+	}
+	thresholds := func(c *sensor.SensorConfig) { c.EnterThreshold, c.ExitThreshold = 5.0, 3.5 }
+	variants := []struct {
+		id, what string
+		apply    func(*sensor.SensorConfig)
+	}{
+		{"F0", "as it is", func(*sensor.SensorConfig) {}},
+		{"F1a", "time constant 10 s", tau(10)},
+		{"F1b", "time constant 30 s", tau(30)},
+		{"F2", "thresholds 5.0 / 5.5, clear 3.5", thresholds},
+		{"F3a", "0-50 Hz band removed", func(c *sensor.SensorConfig) {
+			c.Bands = []anomaly.FreqBand{{Name: "harmonic", LoHz: 50, HiHz: 150}, {Name: "fault", LoHz: 150, HiHz: 400}, {Name: "hf_noise", LoHz: 400, HiHz: 800}}
+		}},
+		{"F3b", "two bands 0-400, 400-800 Hz", func(c *sensor.SensorConfig) {
+			c.Bands = []anomaly.FreqBand{{Name: "low", LoHz: 0, HiHz: 400}, {Name: "high", LoHz: 400, HiHz: 800}}
+		}},
+		{"F5", "audio-like: 30 s, 5.0 / 5.5, 10 s learned", func(c *sensor.SensorConfig) {
+			tau(30)(c)
+			thresholds(c)
+			c.BaselineWindows = int(math.Round(10 / winSec))
+		}},
+	}
+	type det struct {
+		kind string
+		ramp float64
+	}
+	dets := []det{{"shaft", 0}, {"tone", 0}, {"shaft", 10}, {"tone", 10}, {"shaft", 60}, {"tone", 60}, {"shaft", 600}, {"tone", 600}}
+	seeds := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+	detSeeds := []int64{1, 2, 3}
+
+	fmt.Printf("\nE-012: vibration profile at %d Hz, window %.0f ms; false alarms on 10 x 1 h of E-011's V1, detection on E-010's scenarios (seeds 1-3)\n",
+		rate, winSec*1000)
+	for _, v := range variants {
+		cfg := base.Sensor
+		v.apply(&cfg)
+
+		// False alarms, seeds in parallel.
+		counts := make([]int, len(seeds))
+		drv := make([]map[string]int, len(seeds))
+		hours := make([]float64, len(seeds))
+		errs := make([]error, len(seeds))
+		var wg sync.WaitGroup
+		for i, seed := range seeds {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				src := &modelSource{rng: rand.New(rand.NewSource(seed)), rate: rate, total: 3600 * rate, fn: referenceAxis(1), step: lsb}
+				tr, err := Run(src, cfg)
+				if err != nil {
+					errs[i] = err
+					return
+				}
+				counts[i] = len(tr.Onsets)
+				hours[i] = float64(tr.Windows()-tr.Learning) * winSec / 3600
+				drv[i] = map[string]int{}
+				for _, o := range tr.Onsets {
+					d := o.Signal
+					if o.Band != "" {
+						d += "/" + o.Band
+					}
+					drv[i][d]++
+				}
+			}()
+		}
+		wg.Wait()
+		total, h := 0, 0.0
+		drivers := map[string]int{}
+		for i := range seeds {
+			if errs[i] != nil {
+				t.Fatal(errs[i])
+			}
+			total += counts[i]
+			h += hours[i]
+			for k, n := range drv[i] {
+				drivers[k] += n
+			}
+		}
+		perHour := float64(total) / h
+
+		// Detection: genuine onsets against the variant's own no-fault control.
+		null := map[int64]map[int]bool{}
+		for _, seed := range detSeeds {
+			tr, err := Run(newVibration(seed, rate, "none", 600, 1), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			null[seed] = map[int]bool{}
+			for _, o := range tr.Onsets {
+				null[seed][o.Window] = true
+			}
+		}
+		var cells []string
+		stepsOK, ramps10 := true, 0
+		for _, d := range dets {
+			found := 0
+			var lats []float64
+			for _, seed := range detSeeds {
+				gen := newVibration(seed, rate, d.kind, d.ramp, 1)
+				tr, err := Run(gen, cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if lat, ok := firstGenuine(tr, null[seed], gen.faultStart, rate); ok {
+					found++
+					lats = append(lats, lat)
+					if d.ramp == 0 && lat > 2 {
+						stepsOK = false
+					}
+				} else if d.ramp == 0 {
+					stepsOK = false
+				}
+			}
+			if d.ramp == 10 {
+				ramps10 += found
+			}
+			cell := fmt.Sprintf("%s %s %d/3", d.kind, rampName(d.ramp), found)
+			if len(lats) > 0 {
+				sort.Float64s(lats)
+				cell += fmt.Sprintf(" (%.1f s)", lats[len(lats)/2])
+			}
+			cells = append(cells, cell)
+		}
+
+		explains := v.id != "F0" && v.id != "F5" && perHour <= 1.75
+		candidate := total <= 1 && stepsOK && ramps10 >= 5 // F0 detected 5 of 6 10 s ramps in E-010
+		fmt.Printf("\n%s  %s\n", v.id, v.what)
+		fmt.Printf("  false alarms : %d in %.2f h = %.2f per hour (95%% upper %.2f); per seed %v\n", total, h, perHour, poissonUpper95(total)/h, counts)
+		fmt.Printf("  driven by    : %s\n", sortedCounts(drivers))
+		fmt.Printf("  detection    : %s\n", strings.Join(cells, " | "))
+		fmt.Printf("  steps ok %s, 10 s ramps %d/6, explains %s, candidate %s\n", yesNo(stepsOK), ramps10, yesNo(explains), yesNo(candidate))
+	}
+}
+
+// firstGenuine returns the latency (seconds from start) of the first onset at
+// or after start that the control does not have within one window.
+func firstGenuine(tr Trace, null map[int]bool, start int64, rate int) (float64, bool) {
+	for _, o := range tr.Onsets {
+		end := int64(o.Window+1) * int64(tr.WindowSize)
+		if end-1 < start || null[o.Window] || null[o.Window-1] || null[o.Window+1] {
+			continue
+		}
+		return float64(end-start) / float64(rate), true
+	}
+	return 0, false
 }
