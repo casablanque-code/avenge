@@ -7,7 +7,7 @@
 
 ## Why this one
 
-[E-012](E-012-false-alarm-causes.md) ended with arithmetic, not a measurement: a detector whose spread is an exponential average of squared deviations from its own lagging mean should, under a steady ramp, learn the lag as spread, and its z-score should settle below 1. If that is true, no threshold can catch a slow fault and the fix is structural. If it is false, the fix is somewhere else. ADR-0012 (not written yet) is decided on this.
+[E-012](E-012-false-alarm-causes.md) ended with arithmetic, not a measurement: a detector whose spread is an exponential average of squared deviations from its own lagging mean should, under a steady ramp, learn the lag as spread, and its z-score should settle below 1. If that is true, no threshold can catch a slow fault and the fix is structural. If it is false, the fix is somewhere else. [ADR-0012](../adr/0012-a-baseline-that-does-not-learn-the-fault.md) is decided on this.
 
 ## Setup
 
