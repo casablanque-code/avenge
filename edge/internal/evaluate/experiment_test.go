@@ -8,6 +8,9 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"sort"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/casablanque-code/smart-manufacturing/edge/internal/anomaly"
@@ -258,4 +261,200 @@ func (s teeSource) Next() (sensor.Sample, error) {
 		p.buf = p.buf[:0]
 	}
 	return smp, nil
+}
+
+// TestExperimentFalseAlarms is the harness of experiment E-011
+// (docs/experiments/E-011-false-alarms.md): ten seeds of one hour of a steady
+// background, every onset a false alarm. It prints a table; it asserts
+// nothing. Skipped unless asked for:
+//
+//	AVENGE_EXPERIMENT=false-alarms go test -count=1 -timeout 30m -run TestExperimentFalseAlarms -v ./internal/evaluate
+func TestExperimentFalseAlarms(t *testing.T) {
+	if os.Getenv("AVENGE_EXPERIMENT") != "false-alarms" {
+		t.Skip("experiment harness; set AVENGE_EXPERIMENT=false-alarms to run")
+	}
+	const hour = 3600.0
+	vib := func(gravity float64) func(*rand.Rand, float64) float64 {
+		return func(rng *rand.Rand, t float64) float64 {
+			w := 2 * math.Pi * t
+			return gravity + 0.03*math.Sin(w*50) + 0.010*math.Sin(w*100) + 0.004*math.Sin(w*150) + 0.012*rng.NormFloat64()
+		}
+	}
+	quiet := func(rng *rand.Rand, t float64) float64 {
+		return 0.020*math.Sin(2*math.Pi*120*t) + rng.NormFloat64()*0.004
+	}
+	ambient := func(rng *rand.Rand, t float64) float64 {
+		v := 0.030*math.Sin(2*math.Pi*120*t) + 0.010*math.Sin(2*math.Pi*360*t)
+		return v + rng.NormFloat64()*0.010*(1+0.15*math.Sin(2*math.Pi*0.3*t))
+	}
+	backgrounds := []struct {
+		id, profile string
+		rate        int
+		step        float64
+		fn          func(*rand.Rand, float64) float64
+	}{
+		{"V1 vibration, 1 g", "vibration", 1600, lsb, vib(1)},
+		{"V2 vibration, no gravity", "vibration", 1600, lsb, vib(0)},
+		{"A1 quiet room", "audio", 16000, 1.0 / 32768, quiet},
+		{"A2 steady ambient", "audio", 16000, 1.0 / 32768, ambient},
+	}
+	seeds := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+
+	fmt.Printf("\nE-011: %d seeds of %.0f s per background\n", len(seeds), hour)
+	for _, bg := range backgrounds {
+		res, err := profile.Resolve(profile.Settings{Profile: bg.profile, SensorID: "e011", SampleRate: bg.rate})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := res.Sensor
+		type out struct {
+			onsets   []Onset
+			episodes []int // windows per anomaly episode
+			hours    float64
+			err      error
+		}
+		outs := make([]out, len(seeds))
+		var wg sync.WaitGroup
+		for i, seed := range seeds {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				src := &modelSource{rng: rand.New(rand.NewSource(seed)), rate: float64(bg.rate),
+					total: int64(hour * float64(bg.rate)), fn: bg.fn, step: bg.step}
+				tr, err := Run(src, cfg)
+				if err != nil {
+					outs[i].err = err
+					return
+				}
+				m := Manifest{Stream: "model", Format: FormatJSONL, SampleRate: bg.rate,
+					Segments: []Segment{{Name: "steady", Label: LabelNormal, Start: 0, End: src.total}}}
+				r, err := Score(m, tr)
+				if err != nil {
+					outs[i].err = err
+					return
+				}
+				outs[i].onsets = tr.Onsets
+				outs[i].hours = r.Normal.Seconds / 3600
+				run := 0
+				for k := tr.Learning; k < tr.Windows(); k++ {
+					if tr.InAnomaly[k] {
+						run++
+						continue
+					}
+					if run > 0 {
+						outs[i].episodes = append(outs[i].episodes, run)
+					}
+					run = 0
+				}
+				if run > 0 {
+					outs[i].episodes = append(outs[i].episodes, run)
+				}
+			}()
+		}
+		wg.Wait()
+
+		total, hours := 0, 0.0
+		drivers := map[string]int{}
+		var perSeed []int
+		var episodes []int
+		for _, o := range outs {
+			if o.err != nil {
+				t.Fatal(o.err)
+			}
+			total += len(o.onsets)
+			hours += o.hours
+			perSeed = append(perSeed, len(o.onsets))
+			episodes = append(episodes, o.episodes...)
+			for _, on := range o.onsets {
+				d := on.Signal
+				if on.Band != "" {
+					d += "/" + on.Band
+				}
+				drivers[d]++
+			}
+		}
+		sort.Ints(episodes)
+		winSec := float64(cfg.FFTWindow) / float64(bg.rate)
+		fmt.Printf("\n%s (profile %s, %d Hz, window %.0f ms)\n", bg.id, bg.profile, bg.rate, winSec*1000)
+		fmt.Printf("  onsets per seed : %v\n", perSeed)
+		fmt.Printf("  total           : %d in %.2f h scored = %.2f per hour (95%% upper bound %.2f per hour)\n",
+			total, hours, float64(total)/hours, poissonUpper95(total)/hours)
+		fmt.Printf("  driven by       : %s\n", sortedCounts(drivers))
+		if len(episodes) > 0 {
+			fmt.Printf("  episode length  : median %d windows (%.2f s), max %d windows (%.2f s)\n",
+				episodes[len(episodes)/2], float64(episodes[len(episodes)/2])*winSec,
+				episodes[len(episodes)-1], float64(episodes[len(episodes)-1])*winSec)
+		}
+	}
+}
+
+// modelSource yields fn(rng, t) at a fixed rate, quantised to step.
+type modelSource struct {
+	rng      *rand.Rand
+	rate     float64
+	n, total int64
+	fn       func(*rand.Rand, float64) float64
+	step     float64
+}
+
+func (s *modelSource) Next() (sensor.Sample, error) {
+	if s.n >= s.total {
+		return sensor.Sample{}, io.EOF
+	}
+	t := float64(s.n) / s.rate
+	s.n++
+	return sensor.Sample{T: t, Value: math.Round(s.fn(s.rng, t)/s.step) * s.step}, nil
+}
+
+// poissonUpper95 is the one-sided 95% upper bound on the mean of a Poisson
+// count of k: the mean at which seeing k or fewer has probability 0.05.
+func poissonUpper95(k int) float64 {
+	cdf := func(lambda float64) float64 {
+		term, sum := math.Exp(-lambda), 0.0
+		for i := 0; i <= k; i++ {
+			if i > 0 {
+				term *= lambda / float64(i)
+			}
+			sum += term
+		}
+		return sum
+	}
+	lo, hi := 0.0, float64(k)+50
+	for range 100 {
+		mid := (lo + hi) / 2
+		if cdf(mid) > 0.05 {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return hi
+}
+
+func sortedCounts(m map[string]int) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return m[keys[i]] > m[keys[j]] || (m[keys[i]] == m[keys[j]] && keys[i] < keys[j]) })
+	var b strings.Builder
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(&b, "%s %d", k, m[k])
+	}
+	if b.Len() == 0 {
+		return "-"
+	}
+	return b.String()
+}
+
+func TestPoissonUpper95(t *testing.T) {
+	// Textbook values: 2.996 for no event, 4.744 for one, 10.513 for five.
+	for k, want := range map[int]float64{0: 2.996, 1: 4.744, 5: 10.513} {
+		if got := poissonUpper95(k); math.Abs(got-want) > 0.002 {
+			t.Errorf("k=%d: %.4f, want %.3f", k, got, want)
+		}
+	}
 }
