@@ -89,6 +89,11 @@ jobs:
           set -o pipefail
           go test -race -count=1 -coverprofile=coverage.out ./internal/... | tee test.log
 
+      - name: Tests of the commands (race detector)
+        # edge-filter, avenge and avenge-eval. Before this step CI ran only
+        # ./internal/... and these tests ran only by hand.
+        run: go test -race -count=1 ./cmd/...
+
       - name: Allocation and behaviour guards (without the race detector)
         run: go test -count=1 -run 'AllocFree|AllocsBounded|AudioProfile' ./internal/...
 

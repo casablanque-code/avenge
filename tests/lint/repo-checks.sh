@@ -37,7 +37,7 @@ fi
 
 echo "== paths and links mentioned in the docs exist"
 # Generated or local-only paths that legitimately do not exist in a clean checkout.
-ignored='^(core/\.env|edge/\.env|edge/edge-filter)$'
+ignored='^(core/\.env|edge/\.env|edge/edge-filter|edge/avenge-eval)$'
 docs=(README.md docs/*.md docs/*/*.md)
 for doc in "${docs[@]}"; do
   base="$(dirname "$doc")"
@@ -90,6 +90,27 @@ else
   else
     fail "0xAA start marker missing in the firmware or in serial_reader.go"
   fi
+fi
+
+echo "== no Python file shadows a standard library module"
+# A script's own folder comes first on sys.path, so firmware-sim/inspect.py
+# replaced the standard inspect module for signal_generator.py; Python 3.14's
+# argparse imports it, and the simulator stopped starting in CI.
+if command -v python3 >/dev/null; then
+  shadows=$(git ls-files '*.py' | python3 -c '
+import os, sys
+names = set(sys.stdlib_module_names)
+for path in sys.stdin.read().split():
+    if os.path.splitext(os.path.basename(path))[0] in names:
+        print(path)
+')
+  if [ -n "$shadows" ]; then
+    while read -r f; do fail "$f has the name of a standard library module and replaces it for scripts in its folder"; done <<<"$shadows"
+  else
+    ok "no tracked Python file is named like a standard library module"
+  fi
+else
+  ok "python3 not found; skipped"
 fi
 
 echo "== CHANGELOG.md structure"

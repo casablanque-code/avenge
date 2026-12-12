@@ -21,8 +21,9 @@ avenge/
 ├── edge/                        # The engine (Go)
 │   ├── cmd/edge-filter/         # Entrypoint, flags, --help, --explain, graceful shutdown
 │   ├── cmd/avenge/              # Setup wizard and doctor: core setup, core pair, edge setup, doctor
+│   ├── cmd/avenge-eval/         # Research tool: score the engine against a labelled recording (ADR-0011)
 │   ├── internal/                # sensor, profile, capture, fft, filter (SDT), anomaly, scoring, mqtt, envfile,
-│   │                            # envedit, prompt, pairing, probe, netinfo (used by avenge)
+│   │                            # envedit, prompt, pairing, probe, netinfo (used by avenge), evaluate (avenge-eval)
 │   ├── Dockerfile               # Multi-stage build -> distroless, ARM64-ready
 │   ├── compose.yaml             # Deploy target: Raspberry Pi / edge device
 │   └── .env.example
