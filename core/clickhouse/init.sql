@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS iot.anomaly_events
     z_score         Float32,
     baseline_mean   Float32,
     baseline_stddev Float32,
-    -- what drove the anomaly: 'rms' or 'band'; band names the frequency band
+    -- what drove the anomaly: 'rms', 'band' or 'drift' (ADR-0012); band names the frequency band
     dominant_signal LowCardinality(String) DEFAULT '',
     band            LowCardinality(String) DEFAULT ''
 )

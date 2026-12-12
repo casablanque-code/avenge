@@ -23,9 +23,20 @@ type Config struct {
 	MinStdDev float64
 
 	// Alpha is the EMA smoothing factor of the baseline update, per window
-	// (0 < Alpha <= 1). Zero keeps the historic 0.1. A smaller value adapts
-	// more slowly, which makes a gradually growing fault easier to catch.
+	// (0 < Alpha <= 1). Zero keeps the historic 0.1.
 	Alpha float64
+
+	// Options of ADR-0012; the zero values keep the behaviour before it.
+
+	// SpreadFromDiffs estimates the spread from window-to-window differences
+	// instead of from deviations from the (lagging) mean.
+	SpreadFromDiffs bool
+	// Persist is how many consecutive windows above EnterThreshold an onset
+	// needs; 0 or 1 enters at the first.
+	Persist int
+	// Reference is the kept reference with its drift ratio (off if
+	// Reference.Windows == 0).
+	Reference ReferenceConfig
 }
 
 // DefaultConfig returns production-ready defaults for 1 kHz MPU-6050.
@@ -62,8 +73,9 @@ type Event struct {
 	T        float64
 	Anomaly  bool
 	Severity Severity
-	// Signal names what drove the anomaly: "rms" or "band". For a clear it
-	// is what drove the anomaly that is now over. Set by the SensorWorker.
+	// Signal names what drove the anomaly: "rms", "band" or, with a kept
+	// reference (ADR-0012), "drift". For a clear it is what drove the anomaly
+	// that is now over. Set by the SensorWorker.
 	Signal string
 	// Band is the frequency band behind a "band" anomaly (empty for "rms").
 	Band           string
@@ -86,6 +98,11 @@ type Detector struct {
 	lastAnomalyState bool
 	lastSeverity     Severity
 	lastZScore       float64
+
+	diff  spread    // used with SpreadFromDiffs
+	above int       // consecutive windows above EnterThreshold (Persist)
+	ref   reference // kept reference (Reference)
+	drift bool
 }
 
 // NewDetector creates a Detector with the given configuration.
@@ -93,6 +110,7 @@ func NewDetector(cfg Config) *Detector {
 	return &Detector{
 		cfg:        cfg,
 		windowRMSs: make([]float64, cfg.BaselineWindows),
+		ref:        reference{cfg: cfg.Reference},
 	}
 }
 
@@ -100,24 +118,29 @@ func NewDetector(cfg Config) *Detector {
 // Returns a non-nil Event only when the anomaly state changes.
 func (d *Detector) IngestWindow(samples []float64, windowStartT float64) *Event {
 	rms := computeRMS(samples)
+	d.drift = d.ref.update(rms)
 
 	// Warmup phase: collect initial baseline statistics.
 	if !d.baselineReady {
 		d.windowRMSs[d.baseIdx] = rms
 		d.baseIdx++
+		d.diff.warm(rms)
 		if d.baseIdx >= d.cfg.BaselineWindows {
 			d.baselineReady = true
 			d.baseMean, d.baseStdDev = meanStdDev(d.windowRMSs)
 			if d.baseStdDev < d.cfg.MinStdDev {
 				d.baseStdDev = d.cfg.MinStdDev
 			}
+			d.diff.finish()
 		}
 		return nil
 	}
 
 	// Detect BEFORE updating baseline.
-	// This prevents the EMA from chasing a slowly-ramping fault.
 	std := d.baseStdDev
+	if d.cfg.SpreadFromDiffs {
+		std = d.diff.std()
+	}
 	if std < d.cfg.MinStdDev {
 		std = d.cfg.MinStdDev
 	}
@@ -126,12 +149,19 @@ func (d *Detector) IngestWindow(samples []float64, windowStartT float64) *Event 
 
 	// Hysteresis: use a lower exit threshold than enter threshold so that
 	// a z-score oscillating near the boundary doesn't cause
-	// onset/clear/onset/clear flapping.
+	// onset/clear/onset/clear flapping. With Persist, entering needs that
+	// many consecutive windows above the enter threshold.
 	var isAnomaly bool
 	if d.lastAnomalyState {
 		isAnomaly = z > d.cfg.ExitThreshold
+		d.above = 0
 	} else {
-		isAnomaly = z > d.cfg.EnterThreshold
+		if z > d.cfg.EnterThreshold {
+			d.above++
+		} else {
+			d.above = 0
+		}
+		isAnomaly = d.above >= max(d.cfg.Persist, 1)
 	}
 
 	severity := classifySeverity(z, d.cfg)
@@ -139,7 +169,10 @@ func (d *Detector) IngestWindow(samples []float64, windowStartT float64) *Event 
 	// Update baseline ONLY when not in anomaly state.
 	// Freezing the baseline during a fault keeps z-scores meaningful
 	// and prevents the detector from silently normalising a degraded machine.
-	if !isAnomaly {
+	// With Persist, a window above the threshold that is still being counted
+	// does not update it either: otherwise the baseline learns the fault
+	// during the very windows meant to confirm it.
+	if !isAnomaly && d.above == 0 {
 		alpha := d.cfg.Alpha // slower EMA = less drift on gradual fault onset
 		if alpha <= 0 {
 			alpha = 0.1
@@ -154,6 +187,9 @@ func (d *Detector) IngestWindow(samples []float64, windowStartT float64) *Event 
 
 		d.baseMean = newMean
 		d.baseStdDev = math.Sqrt(variance)
+		d.diff.update(rms, alpha)
+	} else {
+		d.diff.observe(rms)
 	}
 
 	// Emit event on state OR severity transition.
@@ -181,6 +217,14 @@ func (d *Detector) Baseline() (mean, stdDev float64) { return d.baseMean, d.base
 
 // State returns the current anomaly state.
 func (d *Detector) State() bool { return d.lastAnomalyState }
+
+// Drift reports whether the RMS is in drift against the kept reference
+// (always false without Config.Reference).
+func (d *Detector) Drift() bool { return d.drift }
+
+// DriftRatio is the smoothed RMS over the kept reference (0 before the
+// reference is learned or without one).
+func (d *Detector) DriftRatio() float64 { return d.ref.ratio() }
 
 // Severity returns the current severity level.
 func (d *Detector) Severity() Severity { return d.lastSeverity }

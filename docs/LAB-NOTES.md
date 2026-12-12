@@ -126,6 +126,18 @@ A measuring instrument has one unforgivable failure mode: giving a confident wro
 
 ---
 
+## The fix that worked on the wrong signal
+
+**What happened.** ADR-0012's candidates were judged on the vibration model and, by a rule written beforehand, also on two audio backgrounds. On vibration, K3 did everything: no false alarm in ten hours and every ramp up to an hour detected. On the audio background whose noise level wanders by 15% every three seconds, it raised ten thousand false onsets.
+
+**Why.** One component, a spread estimated from consecutive windows, was taken from E-013, where the noise was steady. A wander slower than a window and faster than the baseline is invisible to it, so every swing looks like many sigma.
+
+**What saved it.** The rule included audio when nothing suggested audio would be a problem. Had the candidates been judged on the signal they were designed for, K3 would be the default now.
+
+**Also found on the way.** A unit test of persistence, before any run: while the detector counted the windows that would confirm a step, the baseline learned the step from those very windows, and a step held for three windows was never entered.
+
+---
+
 ## Small victories
 
 - **A fake microphone, a real pipeline.** With a stand-in `arecord` producing a live-paced sine, the whole Linux microphone path ran: 256 windows in 16 seconds, rate check green, and after SIGINT or SIGTERM no capture process left behind. The stand-in is not a microphone. It does prove the plumbing.

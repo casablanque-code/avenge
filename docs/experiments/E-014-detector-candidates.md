@@ -2,7 +2,7 @@
 
 **Question:** which of the detector designs proposed in ADR-0012 passes the false-alarm line of E-011 and the detection line of E-010 at the same time, without making the audio profile worse?
 **Level:** S
-**Status:** planned. The candidates and the rule are in [ADR-0012](../adr/0012-a-baseline-that-does-not-learn-the-fault.md), committed before any of them is implemented.
+**Status:** run 1 done. The candidates and the rule are in [ADR-0012](../adr/0012-a-baseline-that-does-not-learn-the-fault.md), committed before any of them was implemented (commit `c0b0019`). **No candidate qualifies.** K3 passes every vibration line (no false alarm in 10 hours, every ramp up to an hour), and fails on the audio profile: the spread from window-to-window differences turns a slowly wandering noise level into 10,725 false onsets in 10 hours. The engine is unchanged.
 **Hypotheses:** H10, H11
 
 ## Candidates
@@ -37,9 +37,93 @@ The rule of ADR-0012, copied here so that this file is complete: a candidate qua
 - **P4.** K3 fails nothing on audio. Whether K3 qualifies depends on the tone ramp: 0 to 0.02 g in the fault band is about 2.3 times its noise level, above the 1.5 ratio, so it should.
 - **P5.** K4 changes nothing on these lines (the RMS detector drives no onset in them) and is kept or dropped on the rule's "fewest components": it would only be chosen for a reason this experiment does not measure, so it will not be chosen here.
 
-## Setup, commands, runs
+## Setup
 
-Filled in once the candidates are implemented. The implementation adds the components as options of `anomaly.Config`, `anomaly.BandConfig` and `sensor.SensorConfig`, off by default, so K0 stays the engine as it is and the allocation guards keep running on it.
+- Implementation: the components are options of `anomaly.Config`, `anomaly.BandConfig` and `sensor.SensorConfig` (`SpreadFromDiffs`, `Persist`, `Reference`, `RMSWithoutDC`), off by default; with all of them off the engine is unchanged (K0 reproduces E-011 and E-012's F0 exactly). A drift onset carries the signal `drift` and names the band with the highest ratio.
+- One detail decided while implementing, found by a unit test before any run: with persistence, a window above the threshold that is still being counted does **not** update the baseline. Without that, the baseline learned a step during the very windows meant to confirm it, and a 3-window step was never entered.
+- Harness `TestExperimentDetectorCandidates` and `e014Candidate` in `edge/internal/evaluate/experiment_test.go`; time constants converted with each profile's window (vibration 0.32 s, audio 0.064 s).
+- Detection: each scenario against a no-fault control of the same length and seed; a ramp counts if its first genuine onset comes no later than the ramp's length after the start, a step within 2 s; "early" counts onsets that end before the fault starts.
+- Machine: as [E-012](E-012-false-alarm-causes.md). About 6 minutes. Deterministic given the seeds.
+
+## Commands
+
+```
+cd edge
+AVENGE_EXPERIMENT=detector-candidates go test -count=1 -timeout 60m -run TestExperimentDetectorCandidates -v ./internal/evaluate
+```
+
+## Run 1
+
+2026-12-12. Raw output:
+
+```text
+E-014: candidates of ADR-0012; vibration at 1600 Hz with gravity, audio at 16000 Hz
+
+K0
+  V1 false alarms : 175 in 9.99 h = 17.52 per hour (95% upper 19.86); band/shaft 57, band/fault 47, band/harmonic 40, band/hf_noise 31
+  detection       : shaft step 3/3 (0.1 s) [2 early] | tone step 3/3 (0.1 s) [2 early] | shaft ramp 10 s 3/3 (1.0 s) [2 early] | tone ramp 10 s 2/3 (3.3 s) [2 early] | shaft ramp 1 min 0/3 [2 early] | tone ramp 1 min 0/3 [2 early] | shaft ramp 10 min 3/3 (143.8 s) [2 early] | tone ramp 10 min 3/3 (88.1 s) [2 early] | shaft ramp 1 h 3/3 (278.2 s) [2 early] | tone ramp 1 h 3/3 (289.0 s) [2 early]
+  audio           : A1 0 in 9.97 h, A2 0 in 9.97 h; tone 5/5 within 1 s (median 0.06 s)
+  verdict         : fails: V1 at most 1 in 10 h; 10 s to 10 min ramps in time; nothing in the first 30 s
+
+K1
+  V1 false alarms : 25 in 9.99 h = 2.50 per hour (95% upper 3.49); band/shaft 9, band/fault 8, band/harmonic 6, band/hf_noise 2
+  detection       : shaft step 3/3 (0.1 s) [2 early] | tone step 3/3 (0.1 s) [2 early] | shaft ramp 10 s 3/3 (1.0 s) [2 early] | tone ramp 10 s 3/3 (4.2 s) [2 early] | shaft ramp 1 min 3/3 (3.3 s) [2 early] | tone ramp 1 min 3/3 (21.2 s) [2 early] | shaft ramp 10 min 3/3 (24.7 s) [2 early] | tone ramp 10 min 3/3 (278.2 s) [2 early] | shaft ramp 1 h 3/3 (92.6 s) [2 early] | tone ramp 1 h 3/3 (2044.2 s) [2 early]
+  audio           : A1 0 in 9.97 h, A2 11545 in 9.97 h; tone 5/5 within 1 s (median 0.06 s)
+  verdict         : fails: V1 at most 1 in 10 h; nothing in the first 30 s; A1, A2 at most 1 in 10 h
+
+K2
+  V1 false alarms : 0 in 9.99 h = 0.00 per hour (95% upper 0.30); -
+  detection       : shaft step 3/3 (0.7 s) | tone step 3/3 (0.7 s) | shaft ramp 10 s 3/3 (1.7 s) | tone ramp 10 s 3/3 (5.5 s) | shaft ramp 1 min 3/3 (3.9 s) | tone ramp 1 min 3/3 (24.7 s) | shaft ramp 10 min 3/3 (39.8 s) | tone ramp 10 min 0/3 | shaft ramp 1 h 0/3 | tone ramp 1 h 0/3
+  audio           : A1 0 in 9.97 h, A2 10725 in 9.97 h; tone 5/5 within 1 s (median 0.18 s)
+  verdict         : fails: 10 s to 10 min ramps in time; A1, A2 at most 1 in 10 h
+
+K3
+  V1 false alarms : 0 in 9.99 h = 0.00 per hour (95% upper 0.30); -
+  detection       : shaft step 3/3 (0.7 s) | tone step 3/3 (0.7 s) | shaft ramp 10 s 3/3 (1.7 s) | tone ramp 10 s 3/3 (5.5 s) | shaft ramp 1 min 3/3 (3.9 s) | tone ramp 1 min 3/3 (24.7 s) | shaft ramp 10 min 3/3 (39.8 s) | tone ramp 10 min 3/3 (378.0 s) | shaft ramp 1 h 3/3 (954.0 s) | tone ramp 1 h 3/3 (2127.1 s)
+  audio           : A1 0 in 9.97 h, A2 10725 in 9.97 h; tone 5/5 within 1 s (median 0.18 s)
+  verdict         : fails: A1, A2 at most 1 in 10 h
+
+K4
+  V1 false alarms : 0 in 9.99 h = 0.00 per hour (95% upper 0.30); -
+  detection       : shaft step 3/3 (0.7 s) | tone step 3/3 (0.7 s) | shaft ramp 10 s 3/3 (1.7 s) | tone ramp 10 s 3/3 (5.5 s) | shaft ramp 1 min 3/3 (3.9 s) | tone ramp 1 min 3/3 (24.7 s) | shaft ramp 10 min 3/3 (39.8 s) | tone ramp 10 min 3/3 (378.0 s) | shaft ramp 1 h 3/3 (954.0 s) | tone ramp 1 h 3/3 (2127.1 s)
+  audio           : A1 0 in 9.97 h, A2 10725 in 9.97 h; tone 5/5 within 1 s (median 0.18 s)
+  verdict         : fails: A1, A2 at most 1 in 10 h
+```
+
+## Observed vs expected
+
+| | V1 false alarms | Steps within 2 s | Ramps 10 s to 10 min | 1 h ramps (recorded) | First 30 s | A1 / A2 | Audio tone | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| K0 | 175 | yes | no (1 min 0/3) | noise | 2 per scenario | 0 / 0 | 5/5 | fails |
+| K1 | 25 | yes | yes | noise | 2 per scenario | 0 / **11,545** | 5/5 | fails |
+| K2 | **0** | yes (0.7 s) | no (tone 10 min 0/3) | 0/3 | none | 0 / **10,725** | 5/5 | fails |
+| K3 | **0** | yes (0.7 s) | **yes** | **6/6** | none | 0 / **10,725** | 5/5 | fails on audio only |
+| K4 | as K3 | | | | | | | as K3 |
+
+**No candidate qualifies; by the rule, nothing changes in the engine.**
+
+On vibration, K3 is what ADR-0012 hoped for: no false alarm in ten hours, every step within 0.7 s, every ramp from 10 s to an hour detected; the 10 min tone ramp and the 1 h ramps by drift (10 min tone at 378 s of 600; 1 h shaft at 954 s, tone at 2,127 s). The price is 0.6 s more latency on steps (persistence).
+
+On audio, A2 breaks it. A2's noise level wanders by 15% with a period of about 3 s. To a spread estimated from **consecutive windows** (64 ms apart) that wander is invisible, so every swing of it is many sigma: 10,725 onsets in 10 hours from K1 on (K0, whose spread is measured around the mean, has none). The audio profile already has a 30 s time constant, so for audio K1 differs from K0 in the spread alone: the cause is that component. The difference-based spread was chosen from E-013, which used a steady noise; any real signal whose level wanders more slowly than a window but faster than the baseline will do the same. **That component is wrong as designed.** It is also the only one tested here that the vibration results do not need: K3 owes its slow-ramp detection to the reference and its quiet to persistence.
+
+Cells to read with care: K0's and K1's 10 min and 1 h detections come with false alarms frequent enough to fall into the ramp by chance (as in E-012); they are not evidence. K2 to K4 have none, so theirs are.
+
+Predictions:
+
+- **P1** held: K1 at 2.5 per hour, catches the one-minute shaft ramps (and, here, the tone ones), does not qualify.
+- **P2** held: persistence takes V1 from 25 onsets to none.
+- **P3** half held: K3 catches every 10 min and 1 h ramp through drift; but K2 already caught the 10 min shaft ramp (at 40 s, by z-score), which P3 said it would not.
+- **P4** was wrong, and that is the result: K3 fails on audio.
+- **P5** held: K4 is K3 to the digit; removing the DC part changes nothing on these lines.
+
+## What went wrong
+
+- The difference-based spread was carried from E-013 into the candidates without asking what it does to a signal whose level wanders. E-013's noise did not wander; A2's does. The rule, which included audio on purpose, caught it.
+- K0 reports 2 "early" onsets per scenario: those are the false alarms of its first 30 s, the same in every scenario because the seeds are. Not a harness error.
+
+## Next
+
+Run 2 of this experiment with one new candidate, **K5 = the 30 s time constant with the present spread (A without the difference-based spread) + B + C**, written down with predictions before it runs, the rule unchanged. If K5 qualifies, ADR-0012 is accepted with it; if not, the record says so.
 
 ## What this will not show
 

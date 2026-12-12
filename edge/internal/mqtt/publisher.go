@@ -46,8 +46,9 @@ type AnomalyMessage struct {
 	ZScore         float32 `json:"z_score"`
 	BaselineMean   float32 `json:"baseline_mean"`
 	BaselineStddev float32 `json:"baseline_stddev"`
-	// DominantSignal is what drove the anomaly: "rms" or "band". On a clear
-	// it is what drove the anomaly that ended.
+	// DominantSignal is what drove the anomaly: "rms", "band" or, with a
+	// kept reference (ADR-0012), "drift". On a clear it is what drove the
+	// anomaly that ended.
 	DominantSignal string `json:"dominant_signal"`
 	// Band is the frequency band behind a "band" anomaly, empty otherwise.
 	Band string `json:"band"`

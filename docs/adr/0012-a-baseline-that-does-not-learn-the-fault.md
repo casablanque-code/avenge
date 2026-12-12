@@ -1,6 +1,6 @@
 # ADR-0012: A baseline that does not learn the fault
 
-**Status:** proposed. Candidates and the rule that chooses between them are fixed here, before they are implemented; the measurement is [E-014](../experiments/E-014-detector-candidates.md). Amends [ADR-0002](0002-statistics-not-machine-learning.md) (statistics stay; the single following baseline goes).
+**Status:** proposed. Candidates and the rule that chooses between them were fixed here before they were implemented; the measurement is [E-014](../experiments/E-014-detector-candidates.md). Run 1: no candidate qualified (K3 passed every vibration line and failed on audio, through the difference-based spread); a fifth candidate without it is run 2. Amends [ADR-0002](0002-statistics-not-machine-learning.md) (statistics stay; the single following baseline goes).
 
 ## Context
 

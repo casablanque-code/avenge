@@ -57,6 +57,12 @@ type BandConfig struct {
 	// MinStdDev: floor for per-band stddev to avoid division by zero on
 	// very stable bands during warmup.
 	MinStdDev float64
+
+	// Options of ADR-0012, as in Config; zero values keep the behaviour
+	// before it.
+	SpreadFromDiffs bool
+	Persist         int
+	Reference       ReferenceConfig
 }
 
 // DefaultBandConfig returns conservative defaults suitable for PoC.
@@ -72,14 +78,21 @@ func DefaultBandConfig() BandConfig {
 
 // BandState holds the running baseline for one frequency band.
 type BandState struct {
-	Band        FreqBand
-	Mean        float64
-	StdDev      float64
-	ZScore      float64
-	BandRMS     float64
-	IsAnomaly   bool
-	Severity    Severity
+	Band      FreqBand
+	Mean      float64
+	StdDev    float64
+	ZScore    float64
+	BandRMS   float64
+	IsAnomaly bool
+	Severity  Severity
+	// Drift is true while the band's smoothed level is at least
+	// Reference.EnterRatio times its kept reference (ADR-0012).
+	Drift       bool
+	DriftRatio  float64
 	warmupCount int
+	diff        spread
+	above       int
+	ref         reference
 	ready       bool
 	warmupSum   float64
 	warmupSumSq float64
@@ -98,6 +111,10 @@ type BandResult struct {
 	MaxZScore float64
 	// MaxZBand is the name of the band with the highest z-score.
 	MaxZBand string
+	// AnyDrift is true if at least one band is in drift (ADR-0012);
+	// DriftBand names the drifting band with the highest ratio.
+	AnyDrift  bool
+	DriftBand string
 	// OverallSeverity is the highest severity across all bands.
 	OverallSeverity Severity
 }
@@ -113,7 +130,7 @@ type BandDetector struct {
 func NewBandDetector(bands []FreqBand, cfg BandConfig) *BandDetector {
 	states := make([]BandState, len(bands))
 	for i, b := range bands {
-		states[i] = BandState{Band: b}
+		states[i] = BandState{Band: b, ref: reference{cfg: cfg.Reference}}
 	}
 	return &BandDetector{cfg: cfg, states: states}
 }
@@ -141,12 +158,15 @@ func (bd *BandDetector) Update(freqs, power []float64) BandResult {
 	for i := range bd.states {
 		st := &bd.states[i]
 		rms := st.BandRMS
+		st.Drift = st.ref.update(rms)
+		st.DriftRatio = st.ref.ratio()
 
 		if !st.ready {
 			// Warmup: accumulate samples for initial mean/stddev estimate.
 			st.warmupSum += rms
 			st.warmupSumSq += rms * rms
 			st.warmupCount++
+			st.diff.warm(rms)
 			if st.warmupCount >= bd.cfg.WarmupWindows {
 				n := float64(st.warmupCount)
 				st.Mean = st.warmupSum / n
@@ -158,6 +178,7 @@ func (bd *BandDetector) Update(freqs, power []float64) BandResult {
 				if st.StdDev < bd.cfg.MinStdDev {
 					st.StdDev = bd.cfg.MinStdDev
 				}
+				st.diff.finish()
 				st.ready = true
 			}
 			st.ZScore = 0
@@ -168,17 +189,27 @@ func (bd *BandDetector) Update(freqs, power []float64) BandResult {
 
 		// Compute z-score BEFORE updating baseline (same pattern as Detector).
 		std := st.StdDev
+		if bd.cfg.SpreadFromDiffs {
+			std = st.diff.std()
+		}
 		if std < bd.cfg.MinStdDev {
 			std = bd.cfg.MinStdDev
 		}
 		z := (rms - st.Mean) / std
 		st.ZScore = z
 
-		// Hysteresis.
+		// Hysteresis; with Persist, entering needs that many consecutive
+		// windows above the enter threshold.
 		if st.IsAnomaly {
 			st.IsAnomaly = z > bd.cfg.ExitThreshold
+			st.above = 0
 		} else {
-			st.IsAnomaly = z > bd.cfg.EnterThreshold
+			if z > bd.cfg.EnterThreshold {
+				st.above++
+			} else {
+				st.above = 0
+			}
+			st.IsAnomaly = st.above >= max(bd.cfg.Persist, 1)
 		}
 
 		st.Severity = classifySeverity(z, Config{
@@ -186,8 +217,9 @@ func (bd *BandDetector) Update(freqs, power []float64) BandResult {
 			ExitThreshold:  bd.cfg.ExitThreshold,
 		})
 
-		// Freeze baseline during anomaly (same rationale as scalar detector).
-		if !st.IsAnomaly {
+		// Freeze baseline during anomaly (same rationale as scalar detector),
+		// and while a window above the threshold is being counted (Persist).
+		if !st.IsAnomaly && st.above == 0 {
 			oldMean := st.Mean
 			st.Mean = (1-bd.cfg.Alpha)*oldMean + bd.cfg.Alpha*rms
 			variance := (1-bd.cfg.Alpha)*st.StdDev*st.StdDev +
@@ -196,6 +228,9 @@ func (bd *BandDetector) Update(freqs, power []float64) BandResult {
 			if st.StdDev < bd.cfg.MinStdDev {
 				st.StdDev = bd.cfg.MinStdDev
 			}
+			st.diff.update(rms, bd.cfg.Alpha)
+		} else {
+			st.diff.observe(rms)
 		}
 	}
 
@@ -266,12 +301,19 @@ func (bd *BandDetector) Bands() []BandState {
 // Bands nil.
 func (bd *BandDetector) buildResult() BandResult {
 	r := BandResult{OverallSeverity: SeverityNormal}
+	maxRatio := 0.0
 	for _, st := range bd.states {
 		if st.IsAnomaly {
 			r.AnyAnomaly = true
 			if st.Band.Name == "fault" {
 				r.FaultBandAnomaly = true
 			}
+		}
+		if st.Drift {
+			if !r.AnyDrift || st.DriftRatio > maxRatio {
+				r.DriftBand, maxRatio = st.Band.Name, st.DriftRatio
+			}
+			r.AnyDrift = true
 		}
 		if st.ZScore > r.MaxZScore {
 			r.MaxZScore = st.ZScore

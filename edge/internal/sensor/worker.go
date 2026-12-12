@@ -76,6 +76,20 @@ type SensorConfig struct {
 	// BaselineAlpha is the per-window EMA factor of both detectors'
 	// baselines. 0 keeps the built-in 0.1.
 	BaselineAlpha float64
+
+	// Detector options of ADR-0012, applied to both detectors; the zero
+	// values keep the detector as it was before it.
+	//
+	// SpreadFromDiffs estimates each spread from window-to-window
+	// differences. Persist is how many consecutive windows above the enter
+	// threshold an onset needs. Reference is the kept reference with its
+	// drift ratio, in windows (off when Reference.Windows is 0); a channel
+	// in drift puts the worker in anomaly. RMSWithoutDC removes the mean of
+	// each window before the RMS detector sees it, as the bands already do.
+	SpreadFromDiffs bool
+	Persist         int
+	Reference       anomaly.ReferenceConfig
+	RMSWithoutDC    bool
 }
 
 // DefaultSensorConfig returns baseline parameters for a 1 kHz MPU-6050
@@ -208,6 +222,9 @@ func newSensorWorker(cfg SensorConfig) *SensorWorker {
 		ExitThreshold:   cfg.ExitThreshold,
 		MinStdDev:       cfg.MinStdDev,
 		Alpha:           cfg.BaselineAlpha,
+		SpreadFromDiffs: cfg.SpreadFromDiffs,
+		Persist:         cfg.Persist,
+		Reference:       cfg.Reference,
 	}
 
 	bandCfg := anomaly.DefaultBandConfig()
@@ -220,6 +237,9 @@ func newSensorWorker(cfg SensorConfig) *SensorWorker {
 	if cfg.BaselineAlpha > 0 {
 		bandCfg.Alpha = cfg.BaselineAlpha
 	}
+	bandCfg.SpreadFromDiffs = cfg.SpreadFromDiffs
+	bandCfg.Persist = cfg.Persist
+	bandCfg.Reference = cfg.Reference
 	bands := cfg.Bands
 	if bands == nil {
 		bands = anomaly.DefaultBands(cfg.SampleRate)
@@ -268,8 +288,11 @@ func (w *SensorWorker) ingestSample(s Sample) *WorkerEvent {
 		origVals[i] = p.Value
 	}
 	windowStartT := windowT - float64(w.cfg.FFTWindow-1)/float64(w.cfg.SampleRate)
-	w.det.IngestWindow(origVals, windowStartT) // the state is read below
 	windowRMS := float32(rmsOf(origVals))
+	if w.cfg.RMSWithoutDC {
+		removeDCInPlace(origVals)
+	}
+	w.det.IngestWindow(origVals, windowStartT) // the state is read below
 
 	// Combine the RMS detector's z-score with the band detector's max
 	// z-score into one final decision — previously these were two
@@ -287,7 +310,9 @@ func (w *SensorWorker) ingestSample(s Sample) *WorkerEvent {
 	// One anomaly state for the whole worker: RMS detector OR any band
 	// detector. A tone that barely moves the RMS but stands out in its band
 	// is an anomaly too. Onset and clear are the changes of this state.
-	active := w.det.State() || bandResult.AnyAnomaly
+	// With a kept reference (ADR-0012), a channel in drift counts too.
+	drift := w.det.Drift() || bandResult.AnyDrift
+	active := w.det.State() || bandResult.AnyAnomaly || drift
 	if active {
 		w.inAnomaly++
 	}
@@ -296,7 +321,11 @@ func (w *SensorWorker) ingestSample(s Sample) *WorkerEvent {
 		w.active = active
 		if active {
 			w.onsetSignal, w.onsetBand = score.DominantSignal, ""
-			if score.DominantSignal == "band" {
+			switch {
+			case !w.det.State() && !bandResult.AnyAnomaly:
+				// Only the drift against the kept reference.
+				w.onsetSignal, w.onsetBand = "drift", bandResult.DriftBand
+			case score.DominantSignal == "band":
 				w.onsetBand = bandResult.MaxZBand
 			}
 		}
