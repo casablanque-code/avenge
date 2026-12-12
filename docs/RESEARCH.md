@@ -33,6 +33,7 @@ Statuses are deliberately blunt. **Supported** means a recorded test passed on t
 | H7 | A wrong sample rate is caught while running | **Supported on live-paced synthetic pipes.** Not yet seen on real hardware. | unit tests, [LAB-NOTES](LAB-NOTES.md) |
 | H8 | The engine copes with a background that is not steady | **Not supported in simulation.** A lasting change keeps it in anomaly until restart; a non-stationary background produces onsets. Real rooms not yet tried. | [E-007](experiments/E-007-living-room-model.md), [E-004](experiments/E-004-laptop-microphone.md) (planned) |
 | H9 | The detectors find real faults in real recordings made by others, at a false-alarm rate we can state | **Not tested.** No public recording has been fed to the engine yet. Steady machines (fan, pump) are the expected fit; valve and slide rail are expected to fail. | [E-009](experiments/E-009-public-datasets.md) (planned) |
+| H10 | The engine notices a fault that grows gradually, not only one that appears at once | **Not supported on a model of the reference sensor.** Steps are seen in the first window; a threefold rise over 10 s mostly; nothing that takes a minute or more can be told from noise. The baseline follows the fault. | [E-010](experiments/E-010-gradual-fault.md) (run 1) |
 
 A result counts as demonstrated only when the test and its outcome are written down.
 
@@ -74,6 +75,9 @@ The index and the rules: [docs/experiments/](experiments/README.md).
 
 - Synthetic signals are cleaner than any real machine or room. They test the logic, not the world.
 - A z-score against a learned baseline is sensitive to start-up conditions, drifting load and non-stationary signals. The engine learns the first seconds as normal: start it while things are normal.
+- **A fault that grows over a minute or longer is absorbed, not detected** ([E-010](experiments/E-010-gradual-fault.md)). Outside an anomaly the baseline follows the signal with a time constant of about 3 s (vibration) or 30 s (audio). The engine notices changes that are fast against that, and only those. This is the opposite of what a degrading machine does.
+- **False alarms on a steady signal are frequent.** On a model of the reference sensor with nothing wrong, the vibration profile raised 17 to 21 onsets per hour ([E-010](experiments/E-010-gradual-fault.md)). The thresholds in sigma do not translate into a false-alarm rate; nobody has measured one on real data yet.
+- **The RMS detector cannot see vibration on an axis that carries gravity.** It works on the signal including its mean, so on a real Z axis (1 g) a doubling of a 30 mg vibration moved its z-score to at most 1.2 to 1.8 instead of 22 ([E-010](experiments/E-010-gradual-fault.md)). The band detectors remove the mean and carry the detection alone.
 - **The baseline does not relearn while the engine is in anomaly.** A lasting change in the sound (a fan switched on, a television) keeps the engine in anomaly until it is restarted; this is by design (a degrading machine must not be accepted as normal) and is a limit nonetheless ([E-007](experiments/E-007-living-room-model.md)).
 - The tool detects "different from what it learned" in loudness and in three frequency bands. It suits steady machine sounds; speech and television are outside what it is for.
 - A transition to anomaly is not a diagnosis. It says "different from what I learned", not "bearing outer race".
